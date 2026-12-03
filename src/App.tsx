@@ -5,6 +5,7 @@ import bgImage from "./bg-chess.jpg";
 import bgMenu from "./bg-menu-dark.jpg";
 import bgMenuAnalisis from "./bg-menu-analisis.jpg"; 
 import bgOzarEmyu from "./bg-ozaremyu.jpg"; 
+import papanOzarEmyu from "./papan-ozaremyu.png";
 
 const ChessboardAny: any = Chessboard;
 type AppState = "MAIN_MENU" | "BOT_SELECT" | "COLOR_SELECT" | "PLAYING_ANALYSIS" | "PLAYING_BOT";
@@ -132,6 +133,11 @@ export default function App() {
     return n === "P" ? "Pion" : n === "N" ? "Kuda" : n === "B" ? "Uskup" : n === "R" ? "Benteng" : n === "Q" ? "Ratu" : n === "K" ? "Raja" : "Bidak";
   };
 
+  const playBestMove = async (g: Chess, from: string, to: string) => {
+    if (gameOver || isBotThinking) return;
+    await onDrop({ sourceSquare: from, targetSquare: to });
+  };
+
   const refreshHint = async (g: Chess) => {
     if (appState !== "PLAYING_ANALYSIS") return;
     if (!isUserTurn(g)) {
@@ -154,6 +160,11 @@ export default function App() {
     const b = g.board(), f = from.charCodeAt(0) - 97, r = 8 - parseInt(from[1]), p = b[r][f];
     setBestMove(`${from}${to}`);
     setAiHint(`Langkah terbaik: ${p ? getPieceName(p.type) : "Bidak"} dari ${from.toUpperCase()} ke ${to.toUpperCase()}`);
+
+    // --- FITUR AUTO MOVE ---
+    setTimeout(() => {
+      playBestMove(g, from, to);
+    }, 800);
   };
 
   const generateGameReview = async (history: string[]) => {
@@ -487,38 +498,48 @@ export default function App() {
           </div>
         </div>
 
-        {/* KOLOM TENGAH (PAPAN) - FULL CSS NATIVE TANPA GAMBAR */}
         <div style={{ display: "flex", justifyContent: "center", alignItems: "flex-start" }}>
           <div style={{ 
             position: "relative", 
-            width: "700px", 
-            height: "700px", 
+            width: "650px", 
+            height: "650px", 
             display: "flex",
             justifyContent: "center",
             alignItems: "center"
           }}>
             
-            {/* Frame Border Emas + Background warna papan MU */}
+            {appState === "PLAYING_BOT" && (
+              <div style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                width: "100%",
+                height: "100%",
+                backgroundImage: `url(${papanOzarEmyu})`,
+                backgroundSize: "contain",
+                backgroundPosition: "center",
+                backgroundRepeat: "no-repeat",
+                zIndex: 0
+              }} />
+            )}
+
             <div style={{
-              position: "absolute",
-              width: "650px", 
-              height: "650px",
-              background: "linear-gradient(135deg, #8b0000, #ff0000)", 
-              border: "8px solid #d4af37", 
-              borderRadius: "20px",
-              boxShadow: "0 0 40px rgba(255, 0, 0, 0.6), inset 0 0 20px rgba(212, 175, 55, 0.5)",
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "center",
-              zIndex: 1
+               position: "relative",
+               zIndex: 1,
+               width: "470px", 
+               height: "470px", 
+               display: "flex",
+               justifyContent: "center",
+               alignItems: "center",
+               transform: "translateY(-10px)"
             }}>
               <ChessboardAny
                 position={game.fen()}
                 onPieceDrop={(source: string, target: string) => onDrop({ sourceSquare: source, targetSquare: target })}
-                boardWidth={600}
+                boardWidth={470} 
                 boardOrientation={userColor}
-                customDarkSquareStyle={{ backgroundColor: appState === "PLAYING_BOT" ? "#cc0000" : "#2a2a2a" }} 
-                customLightSquareStyle={{ backgroundColor: appState === "PLAYING_BOT" ? "#ffcc00" : "#b5996a" }} 
+                customDarkSquareStyle={{ backgroundColor: appState === "PLAYING_BOT" ? "transparent" : "#2a2a2a" }}
+                customLightSquareStyle={{ backgroundColor: appState === "PLAYING_BOT" ? "transparent" : "#b5996a" }}
                 customSquareStyles={getSquareStyles()}
                 arePiecesDraggable={!isBotThinking && !gameOver && (appState === "PLAYING_ANALYSIS" || (appState === "PLAYING_BOT" && userTurnBool))}
               />
