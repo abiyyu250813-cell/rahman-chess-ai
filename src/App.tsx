@@ -32,15 +32,21 @@ export default function App() {
 
   const workerRef = useRef<Worker | null>(null);
   const resolveRef = useRef<((m: string) => void) | null>(null);
-  const bgMusicRef = useRef<HTMLAudioElement | null>(null);
   
-  // Ref untuk melacak giliran dan mode saat ini agar auto-move tidak nyangkut
   const gameRef = useRef(game);
   const appStateRef = useRef(appState);
-  const isProcessingRef = useRef(false); // Mencegah double-trigger
+  const isProcessingRef = useRef(false);
+
+  const audioCtxRef = useRef<AudioContext | null>(null);
 
   useEffect(() => { gameRef.current = game; }, [game]);
   useEffect(() => { appStateRef.current = appState; }, [appState]);
+
+  // Efek samping untuk inisialisasi AudioContext
+  useEffect(() => {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    audioCtxRef.current = new AudioCtx();
+  }, []);
 
   useEffect(() => {
     const w = new Worker("/stockfish-19-lite-single.js");
@@ -78,62 +84,83 @@ export default function App() {
     });
   };
 
-  const playSFX = (t: string) => {
-    const c = new (window.AudioContext || (window as any).webkitAudioContext)();
-    const o = c.createOscillator(), g = c.createGain();
-    o.connect(g);
-    g.connect(c.destination);
-    if (t === "8bit") {
-      o.type = "square";
-      const n = c.currentTime;
-      o.frequency.setValueAtTime(150, n);
-      o.frequency.setValueAtTime(300, n + 0.1);
-      o.frequency.setValueAtTime(200, n + 0.2);
-      o.frequency.setValueAtTime(400, n + 0.3);
-      o.frequency.setValueAtTime(250, n + 0.4);
-      o.frequency.setValueAtTime(500, n + 0.5);
-      o.frequency.linearRampToValueAtTime(100, n + 0.8);
-      g.gain.setValueAtTime(0.2, n);
-      g.gain.exponentialRampToValueAtTime(0.01, n + 0.8);
-      o.start();
-      o.stop(n + 0.8);
-      return;
+  // FUNGSI SFX 8-BIT YANG DIUPDATE
+  const playSFX = (type: string) => {
+    if (!audioCtxRef.current) return;
+    const ctx = audioCtxRef.current;
+    const now = ctx.currentTime;
+
+    // Efek Suara Gerak
+    if (type === "move") {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "square"; // Suara kotak / 8-bit
+      osc.frequency.setValueAtTime(400, now);
+      osc.frequency.exponentialRampToValueAtTime(100, now + 0.1);
+      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(now + 0.1);
+    } 
+    // Efek Suara Makan Bidak (Meledak 8-bit)
+    else if (type === "capture") {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "square"; 
+      
+      // Suara meledak cepat
+      osc.frequency.setValueAtTime(150, now);
+      osc.frequency.exponentialRampToValueAtTime(50, now + 0.3);
+      
+      // Noise/gain
+      gain.gain.setValueAtTime(0.3, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+      
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(now + 0.3);
     }
-    if (t === "move") {
-      o.frequency.setValueAtTime(400, c.currentTime);
-      o.frequency.exponentialRampToValueAtTime(100, c.currentTime + 0.1);
-      g.gain.setValueAtTime(0.5, c.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.01, c.currentTime + 0.1);
-      o.start();
-      o.stop(c.currentTime + 0.1);
-    } else if (t === "capture") {
-      o.type = "square";
-      o.frequency.setValueAtTime(200, c.currentTime);
-      g.gain.setValueAtTime(0.3, c.currentTime);
-      o.start();
-      o.stop(c.currentTime + 0.2);
-    } else {
-      o.type = "sawtooth";
-      o.frequency.setValueAtTime(300, c.currentTime);
-      o.frequency.exponentialRampToValueAtTime(80, c.currentTime + 1.5);
-      o.start();
-      o.stop(c.currentTime + 1.5);
+    // Efek Suara Game Over
+    else if (type === "gameover") {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(300, now);
+      osc.frequency.exponentialRampToValueAtTime(80, now + 1.5);
+      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 1.5);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(now + 1.5);
+    }
+    // Efek Suara Kemenangan 8-bit
+    else if (type === "8bit") {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "square";
+      
+      // Nada naik turun
+      osc.frequency.setValueAtTime(400, now);
+      osc.frequency.setValueAtTime(600, now + 0.1);
+      osc.frequency.setValueAtTime(800, now + 0.2);
+      osc.frequency.setValueAtTime(1000, now + 0.3);
+      
+      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+      
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(now + 0.5);
     }
   };
 
   const toggleMusic = () => {
-    if (!bgMusicRef.current) {
-      bgMusicRef.current = new Audio("/lagu.mp3");
-      bgMusicRef.current.loop = true;
-      bgMusicRef.current.volume = 0.5;
-    }
-    if (isMusicOn) {
-      bgMusicRef.current.pause();
-      setIsMusicOn(false);
-    } else {
-      bgMusicRef.current.play().catch(() => {});
-      setIsMusicOn(true);
-    }
+    setIsMusicOn(!isMusicOn);
   };
 
   const isUserTurn = (g: Chess) => g.turn() === (userColor === "white" ? "w" : "b");
@@ -147,8 +174,10 @@ export default function App() {
     try {
       const move = g.move({ from, to, promotion: promo });
       if (!move) return null;
+      
       if ((move as any).captured) playSFX("capture");
       else playSFX("move");
+      
       setLastMoveSquares({ from, to });
       setMoveHistory((prev) => [...prev, move.san]);
       setGame(new Chess(g.fen()));
@@ -180,22 +209,14 @@ export default function App() {
     await onDrop({ sourceSquare: from, targetSquare: to });
   };
 
-  // FUNGSI AUTO-MOVE OTOMATIS
   const autoMove = async () => {
-    // Jangan jalan kalau bukan mode analisis, atau kalau game udah selesai
     if (appStateRef.current !== "PLAYING_ANALYSIS" || gameOver) return;
-    
-    // Jangan jalan kalau bukan giliran user (misal lagi nunggu bot)
     if (!isUserTurn(gameRef.current)) return;
-    
-    // Kunci agar tidak double-trigger
     if (isProcessingRef.current) return;
     isProcessingRef.current = true;
 
     try {
       setAiHint("Menganalisis...");
-      
-      // Ambil langkah terbaik dari Stockfish
       const uci = await getBestMove(gameRef.current.fen(), 0, 15);
       
       if (!uci || uci.length < 4) {
@@ -211,15 +232,12 @@ export default function App() {
       setBestMove(`${from}${to}`);
       setAiHint(`Langkah terbaik: ${p ? getPieceName(p.type) : "Bidak"} dari ${from.toUpperCase()} ke ${to.toUpperCase()}`);
       
-      // Set panah visual
       setArrow([[from, to, "rgba(0, 150, 255, 0.8)"]]);
 
-      // Jeda tepat 1 detik (1000ms)
       setTimeout(async () => {
         await playBestMove(gameRef.current, from, to);
-        isProcessingRef.current = false; // Buka kunci setelah gerak
-        // Setelah gerak, trigger analisis lagi untuk langkah berikutnya (lawannya)
-        setTimeout(() => autoMove(), 500); // Jeda sedikit sebelum bot jalan
+        isProcessingRef.current = false;
+        setTimeout(() => autoMove(), 500);
       }, 1000);
 
     } catch (err) {
@@ -228,7 +246,6 @@ export default function App() {
     }
   };
 
-  // Effect memantau perubahan papan (game) untuk otomatis jalan
   useEffect(() => {
     if (appState === "PLAYING_ANALYSIS") {
       autoMove();
@@ -434,7 +451,6 @@ export default function App() {
     return s;
   };
 
-  // Fungsi refreshHint untuk tombol manual
   const refreshHint = async (g: Chess) => {
     if (appStateRef.current !== "PLAYING_ANALYSIS") return;
     if (!isUserTurn(g)) {
