@@ -25,7 +25,7 @@ export default function App() {
   const [sfReady, setSfReady] = useState(false);
   const [ozarRage, setOzarRage] = useState(false);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
-  const [arrow, setArrow] = useState<any>([]); // State untuk panah
+  const [arrow, setArrow] = useState<any>([]);
 
   const [reviewData, setReviewData] = useState<any>(null);
   const [isReviewing, setIsReviewing] = useState(false);
@@ -37,6 +37,8 @@ export default function App() {
   // Ref untuk melacak giliran dan mode saat ini agar auto-move tidak nyangkut
   const gameRef = useRef(game);
   const appStateRef = useRef(appState);
+  const isProcessingRef = useRef(false); // Mencegah double-trigger
+
   useEffect(() => { gameRef.current = game; }, [game]);
   useEffect(() => { appStateRef.current = appState; }, [appState]);
 
@@ -168,7 +170,6 @@ export default function App() {
     setSelectedSquare(null);
     setArrow([]);
     
-    // Mode Analisis: trigger auto move berikutnya
     if (appState === "PLAYING_ANALYSIS") setTimeout(() => refreshHint(gc), 300);
     else if (appState === "PLAYING_BOT") await runBotMove(gc.fen());
     return true;
@@ -179,40 +180,61 @@ export default function App() {
     await onDrop({ sourceSquare: from, targetSquare: to });
   };
 
-  const refreshHint = async (g: Chess) => {
-    // Cek apakah ini mode analisis dan giliran user
-    if (appStateRef.current !== "PLAYING_ANALYSIS") return;
-    if (!isUserTurn(g)) {
-      setBestMove("");
-      setAiHint(`Giliran ${g.turn() === "w" ? "Putih" : "Hitam"} (lawan)...`);
-      return;
-    }
-    if (!sfReady) {
-      setAiHint("Menunggu Stockfish siap...");
-      return;
-    }
+  // FUNGSI AUTO-MOVE OTOMATIS
+  const autoMove = async () => {
+    // Jangan jalan kalau bukan mode analisis, atau kalau game udah selesai
+    if (appStateRef.current !== "PLAYING_ANALYSIS" || gameOver) return;
     
-    setAiHint("Menganalisis...");
-    const uci = await getBestMove(g.fen(), 0, 15);
-    if (!uci || uci.length < 4) {
-      setAiHint("");
-      setBestMove("");
-      return;
-    }
+    // Jangan jalan kalau bukan giliran user (misal lagi nunggu bot)
+    if (!isUserTurn(gameRef.current)) return;
     
-    const from = uci.slice(0, 2), to = uci.slice(2, 4);
-    const b = g.board(), f = from.charCodeAt(0) - 97, r = 8 - parseInt(from[1]), p = b[r][f];
-    setBestMove(`${from}${to}`);
-    setAiHint(`Langkah terbaik: ${p ? getPieceName(p.type) : "Bidak"} dari ${from.toUpperCase()} ke ${to.toUpperCase()}`);
-    
-    // Set Panah untuk rekomendasi
-    setArrow([[from, to, "rgba(0, 150, 255, 0.8)"]]);
+    // Kunci agar tidak double-trigger
+    if (isProcessingRef.current) return;
+    isProcessingRef.current = true;
 
-    // Auto Move: Jeda sedikit buat efek visual, lalu jalan otomatis
-    setTimeout(() => {
-      playBestMove(gameRef.current, from, to);
-    }, 800);
+    try {
+      setAiHint("Menganalisis...");
+      
+      // Ambil langkah terbaik dari Stockfish
+      const uci = await getBestMove(gameRef.current.fen(), 0, 15);
+      
+      if (!uci || uci.length < 4) {
+        setAiHint("");
+        setBestMove("");
+        isProcessingRef.current = false;
+        return;
+      }
+      
+      const from = uci.slice(0, 2), to = uci.slice(2, 4);
+      const b = gameRef.current.board(), f = from.charCodeAt(0) - 97, r = 8 - parseInt(from[1]), p = b[r][f];
+      
+      setBestMove(`${from}${to}`);
+      setAiHint(`Langkah terbaik: ${p ? getPieceName(p.type) : "Bidak"} dari ${from.toUpperCase()} ke ${to.toUpperCase()}`);
+      
+      // Set panah visual
+      setArrow([[from, to, "rgba(0, 150, 255, 0.8)"]]);
+
+      // Jeda tepat 1 detik (1000ms)
+      setTimeout(async () => {
+        await playBestMove(gameRef.current, from, to);
+        isProcessingRef.current = false; // Buka kunci setelah gerak
+        // Setelah gerak, trigger analisis lagi untuk langkah berikutnya (lawannya)
+        setTimeout(() => autoMove(), 500); // Jeda sedikit sebelum bot jalan
+      }, 1000);
+
+    } catch (err) {
+      console.error(err);
+      isProcessingRef.current = false;
+    }
   };
+
+  // Effect memantau perubahan papan (game) untuk otomatis jalan
+  useEffect(() => {
+    if (appState === "PLAYING_ANALYSIS") {
+      autoMove();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game]);
 
   const handleSquareClick = (square: string) => {
     if (gameOver || isBotThinking) return;
@@ -334,7 +356,7 @@ export default function App() {
     setSelectedSquare(null);
     setArrow([]);
     playSFX("move");
-    if (appState === "PLAYING_ANALYSIS") refreshHint(gc);
+    if (appState === "PLAYING_ANALYSIS") setTimeout(() => refreshHint(gc), 300);
   };
 
   const resetGame = () => {
@@ -351,8 +373,9 @@ export default function App() {
     setReviewData(null); 
     setSelectedSquare(null);
     setArrow([]);
+    isProcessingRef.current = false;
     if (appState === "PLAYING_BOT" && userColor === "black") setTimeout(() => runBotMove(ng.fen()), 500);
-    if (appState === "PLAYING_ANALYSIS") refreshHint(ng);
+    if (appState === "PLAYING_ANALYSIS") setTimeout(() => refreshHint(ng), 300);
   };
 
   const startAnalysisMode = (color: "white" | "black") => {
@@ -371,7 +394,8 @@ export default function App() {
     setReviewData(null);
     setSelectedSquare(null);
     setArrow([]);
-    setTimeout(() => refreshHint(ng), 1000);
+    isProcessingRef.current = false;
+    setTimeout(() => refreshHint(ng), 300);
     if (!isMusicOn) toggleMusic();
   };
 
@@ -390,6 +414,7 @@ export default function App() {
     setReviewData(null);
     setSelectedSquare(null);
     setArrow([]);
+    isProcessingRef.current = false;
     if (userColor === "black") setTimeout(() => runBotMove(ng.fen()), 500);
     if (!isMusicOn) toggleMusic();
   };
@@ -407,6 +432,34 @@ export default function App() {
       s[selectedSquare] = { backgroundColor: "rgba(255, 255, 0, 0.5)" };
     }
     return s;
+  };
+
+  // Fungsi refreshHint untuk tombol manual
+  const refreshHint = async (g: Chess) => {
+    if (appStateRef.current !== "PLAYING_ANALYSIS") return;
+    if (!isUserTurn(g)) {
+      setBestMove("");
+      setAiHint(`Giliran ${g.turn() === "w" ? "Putih" : "Hitam"} (lawan)...`);
+      return;
+    }
+    if (!sfReady) {
+      setAiHint("Menunggu Stockfish siap...");
+      return;
+    }
+    
+    setAiHint("Menganalisis...");
+    const uci = await getBestMove(g.fen(), 0, 15);
+    if (!uci || uci.length < 4) {
+      setAiHint("");
+      setBestMove("");
+      return;
+    }
+    
+    const from = uci.slice(0, 2), to = uci.slice(2, 4);
+    const b = g.board(), f = from.charCodeAt(0) - 97, r = 8 - parseInt(from[1]), p = b[r][f];
+    setBestMove(`${from}${to}`);
+    setAiHint(`Langkah terbaik: ${p ? getPieceName(p.type) : "Bidak"} dari ${from.toUpperCase()} ke ${to.toUpperCase()}`);
+    setArrow([[from, to, "rgba(0, 150, 255, 0.8)"]]);
   };
 
   if (appState === "MAIN_MENU") {
