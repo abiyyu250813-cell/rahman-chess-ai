@@ -24,6 +24,8 @@ export default function App() {
   const [isBotThinking, setIsBotThinking] = useState(false);
   const [sfReady, setSfReady] = useState(false);
   const [ozarRage, setOzarRage] = useState(false);
+  const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
+  const [arrow, setArrow] = useState<any>([]); // State untuk panah
 
   const [reviewData, setReviewData] = useState<any>(null);
   const [isReviewing, setIsReviewing] = useState(false);
@@ -31,6 +33,12 @@ export default function App() {
   const workerRef = useRef<Worker | null>(null);
   const resolveRef = useRef<((m: string) => void) | null>(null);
   const bgMusicRef = useRef<HTMLAudioElement | null>(null);
+  
+  // Ref untuk melacak giliran dan mode saat ini agar auto-move tidak nyangkut
+  const gameRef = useRef(game);
+  const appStateRef = useRef(appState);
+  useEffect(() => { gameRef.current = game; }, [game]);
+  useEffect(() => { appStateRef.current = appState; }, [appState]);
 
   useEffect(() => {
     const w = new Worker("/stockfish-19-lite-single.js");
@@ -133,13 +141,47 @@ export default function App() {
     return n === "P" ? "Pion" : n === "N" ? "Kuda" : n === "B" ? "Uskup" : n === "R" ? "Benteng" : n === "Q" ? "Ratu" : n === "K" ? "Raja" : "Bidak";
   };
 
+  const applyMove = (g: Chess, from: string, to: string, promo = "q") => {
+    try {
+      const move = g.move({ from, to, promotion: promo });
+      if (!move) return null;
+      if ((move as any).captured) playSFX("capture");
+      else playSFX("move");
+      setLastMoveSquares({ from, to });
+      setMoveHistory((prev) => [...prev, move.san]);
+      setGame(new Chess(g.fen()));
+      return move;
+    } catch {
+      return null;
+    }
+  };
+
+  const onDrop = async ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string }) => {
+    if (gameOver || isBotThinking) return false;
+    if (appState === "PLAYING_BOT" && !isUserTurn(game)) return false;
+    const gc = new Chess(game.fen());
+    const applied = applyMove(gc, sourceSquare, targetSquare);
+    if (!applied) return false;
+    if (checkGameOver(gc)) return true;
+    setBestMove("");
+    setAiHint("");
+    setSelectedSquare(null);
+    setArrow([]);
+    
+    // Mode Analisis: trigger auto move berikutnya
+    if (appState === "PLAYING_ANALYSIS") setTimeout(() => refreshHint(gc), 300);
+    else if (appState === "PLAYING_BOT") await runBotMove(gc.fen());
+    return true;
+  };
+
   const playBestMove = async (g: Chess, from: string, to: string) => {
     if (gameOver || isBotThinking) return;
     await onDrop({ sourceSquare: from, targetSquare: to });
   };
 
   const refreshHint = async (g: Chess) => {
-    if (appState !== "PLAYING_ANALYSIS") return;
+    // Cek apakah ini mode analisis dan giliran user
+    if (appStateRef.current !== "PLAYING_ANALYSIS") return;
     if (!isUserTurn(g)) {
       setBestMove("");
       setAiHint(`Giliran ${g.turn() === "w" ? "Putih" : "Hitam"} (lawan)...`);
@@ -149,6 +191,7 @@ export default function App() {
       setAiHint("Menunggu Stockfish siap...");
       return;
     }
+    
     setAiHint("Menganalisis...");
     const uci = await getBestMove(g.fen(), 0, 15);
     if (!uci || uci.length < 4) {
@@ -156,15 +199,39 @@ export default function App() {
       setBestMove("");
       return;
     }
+    
     const from = uci.slice(0, 2), to = uci.slice(2, 4);
     const b = g.board(), f = from.charCodeAt(0) - 97, r = 8 - parseInt(from[1]), p = b[r][f];
     setBestMove(`${from}${to}`);
     setAiHint(`Langkah terbaik: ${p ? getPieceName(p.type) : "Bidak"} dari ${from.toUpperCase()} ke ${to.toUpperCase()}`);
+    
+    // Set Panah untuk rekomendasi
+    setArrow([[from, to, "rgba(0, 150, 255, 0.8)"]]);
 
-    // --- FITUR AUTO MOVE ---
+    // Auto Move: Jeda sedikit buat efek visual, lalu jalan otomatis
     setTimeout(() => {
-      playBestMove(g, from, to);
+      playBestMove(gameRef.current, from, to);
     }, 800);
+  };
+
+  const handleSquareClick = (square: string) => {
+    if (gameOver || isBotThinking) return;
+    if (appState === "PLAYING_BOT" && !isUserTurn(game)) return;
+
+    const piece = game.get(square as any);
+    const isOwnPiece = piece && piece.color === (game.turn() === "w" ? "w" : "b");
+
+    if (selectedSquare) {
+      if (isOwnPiece) {
+        setSelectedSquare(square);
+      } else {
+        onDrop({ sourceSquare: selectedSquare, targetSquare: square });
+      }
+    } else {
+      if (isOwnPiece) {
+        setSelectedSquare(square);
+      }
+    }
   };
 
   const generateGameReview = async (history: string[]) => {
@@ -211,21 +278,6 @@ export default function App() {
     return true;
   };
 
-  const applyMove = (g: Chess, from: string, to: string, promo = "q") => {
-    try {
-      const move = g.move({ from, to, promotion: promo });
-      if (!move) return null;
-      if ((move as any).captured) playSFX("capture");
-      else playSFX("move");
-      setLastMoveSquares({ from, to });
-      setMoveHistory((prev) => [...prev, move.san]);
-      setGame(new Chess(g.fen()));
-      return move;
-    } catch {
-      return null;
-    }
-  };
-
   const runBotMove = async (fen: string) => {
     if (gameOver) return;
     setIsBotThinking(true);
@@ -262,20 +314,6 @@ export default function App() {
     }
   };
 
-  const onDrop = async ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string }) => {
-    if (gameOver || isBotThinking) return false;
-    if (appState === "PLAYING_BOT" && !isUserTurn(game)) return false;
-    const gc = new Chess(game.fen());
-    const applied = applyMove(gc, sourceSquare, targetSquare);
-    if (!applied) return false;
-    if (checkGameOver(gc)) return true;
-    setBestMove("");
-    setAiHint("");
-    if (appState === "PLAYING_ANALYSIS") refreshHint(gc);
-    else if (appState === "PLAYING_BOT") await runBotMove(gc.fen());
-    return true;
-  };
-
   const undoMove = () => {
     if (isBotThinking || gameOver) return;
     const history = game.history({ verbose: true });
@@ -293,6 +331,8 @@ export default function App() {
     setGameOver(false);
     setWinner("");
     setOzarRage(false);
+    setSelectedSquare(null);
+    setArrow([]);
     playSFX("move");
     if (appState === "PLAYING_ANALYSIS") refreshHint(gc);
   };
@@ -309,6 +349,8 @@ export default function App() {
     setIsBotThinking(false);
     setOzarRage(false);
     setReviewData(null); 
+    setSelectedSquare(null);
+    setArrow([]);
     if (appState === "PLAYING_BOT" && userColor === "black") setTimeout(() => runBotMove(ng.fen()), 500);
     if (appState === "PLAYING_ANALYSIS") refreshHint(ng);
   };
@@ -327,6 +369,8 @@ export default function App() {
     setIsBotThinking(false);
     setOzarRage(false);
     setReviewData(null);
+    setSelectedSquare(null);
+    setArrow([]);
     setTimeout(() => refreshHint(ng), 1000);
     if (!isMusicOn) toggleMusic();
   };
@@ -344,6 +388,8 @@ export default function App() {
     setIsBotThinking(false);
     setOzarRage(false);
     setReviewData(null);
+    setSelectedSquare(null);
+    setArrow([]);
     if (userColor === "black") setTimeout(() => runBotMove(ng.fen()), 500);
     if (!isMusicOn) toggleMusic();
   };
@@ -356,6 +402,9 @@ export default function App() {
     }
     if (bestMove && appState === "PLAYING_ANALYSIS" && !gameOver && isUserTurn(game)) {
       s[bestMove.substring(2, 4)] = { backgroundColor: "rgba(0, 150, 255, 0.8)" };
+    }
+    if (selectedSquare) {
+      s[selectedSquare] = { backgroundColor: "rgba(255, 255, 0, 0.5)" };
     }
     return s;
   };
@@ -536,11 +585,13 @@ export default function App() {
               <ChessboardAny
                 position={game.fen()}
                 onPieceDrop={(source: string, target: string) => onDrop({ sourceSquare: source, targetSquare: target })}
+                onSquareClick={handleSquareClick}
                 boardWidth={470} 
                 boardOrientation={userColor}
                 customDarkSquareStyle={{ backgroundColor: appState === "PLAYING_BOT" ? "transparent" : "#2a2a2a" }}
                 customLightSquareStyle={{ backgroundColor: appState === "PLAYING_BOT" ? "transparent" : "#b5996a" }}
                 customSquareStyles={getSquareStyles()}
+                customArrows={arrow}
                 arePiecesDraggable={!isBotThinking && !gameOver && (appState === "PLAYING_ANALYSIS" || (appState === "PLAYING_BOT" && userTurnBool))}
               />
             </div>
