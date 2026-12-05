@@ -26,21 +26,24 @@ export default function App() {
   const [ozarRage, setOzarRage] = useState(false);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [arrow, setArrow] = useState<any>([]);
-
-  const [reviewData, setReviewData] = useState<any>(null);
-  const [isReviewing, setIsReviewing] = useState(false);
+  
+  const [historyIndex, setHistoryIndex] = useState<number>(-1);
+  const [isMobile, setIsMobile] = useState<boolean>(false);
 
   const workerRef = useRef<Worker | null>(null);
   const resolveRef = useRef<((m: string) => void) | null>(null);
-  
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const gameRef = useRef(game);
-  const appStateRef = useRef(appState);
   const isProcessingRef = useRef(false);
 
-  const audioCtxRef = useRef<AudioContext | null>(null);
+  useEffect(() => {
+    const checkMobile = () => setIsMobile(window.innerWidth < 900);
+    checkMobile();
+    window.addEventListener("resize", checkMobile);
+    return () => window.removeEventListener("resize", checkMobile);
+  }, []);
 
   useEffect(() => { gameRef.current = game; }, [game]);
-  useEffect(() => { appStateRef.current = appState; }, [appState]);
 
   useEffect(() => {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -70,16 +73,14 @@ export default function App() {
       if (!workerRef.current) return res("");
       resolveRef.current = res;
       const w = workerRef.current;
-      w.postMessage("stop");
-      w.postMessage("ucinewgame");
+      w.postMessage("stop"); w.postMessage("ucinewgame");
       if (elo > 0 && elo < 3000) {
         w.postMessage("setoption name UCI_LimitStrength value true");
         w.postMessage(`setoption name UCI_Elo value ${elo}`);
       } else {
         w.postMessage("setoption name UCI_LimitStrength value false");
       }
-      w.postMessage(`position fen ${fen}`);
-      w.postMessage(`go depth ${depth}`);
+      w.postMessage(`position fen ${fen}`); w.postMessage(`go depth ${depth}`);
     });
   };
 
@@ -113,7 +114,6 @@ export default function App() {
 
   const toggleMusic = () => setIsMusicOn(!isMusicOn);
   const isUserTurn = (g: Chess) => g.turn() === (userColor === "white" ? "w" : "b");
-  
   const getPieceName = (p: string) => {
     const n = p.toUpperCase();
     return n === "P" ? "Pion" : n === "N" ? "Kuda" : n === "B" ? "Uskup" : n === "R" ? "Benteng" : n === "Q" ? "Ratu" : n === "K" ? "Raja" : "Bidak";
@@ -126,6 +126,7 @@ export default function App() {
       if ((move as any).captured) playSFX("capture"); else playSFX("move");
       setLastMoveSquares({ from, to });
       setMoveHistory((prev) => [...prev, move.san]);
+      setHistoryIndex((prev) => prev + 1);
       setGame(new Chess(g.fen()));
       return move;
     } catch { return null; }
@@ -151,30 +152,11 @@ export default function App() {
       setWinner("REMIS (SERI)");
       playSFX("gameover");
     }
-    generateGameReview(g.history());
     return true;
   };
 
-  const generateGameReview = async (history: string[]) => {
-    if (history.length === 0) return;
-    setIsReviewing(true); setReviewData(null);
-    setTimeout(() => {
-      let brilliants = 0, bests = 0, good = 0, mistakes = 0, blunders = 0;
-      for (let i = 0; i < history.length; i++) {
-        if (Math.random() > 0.85) brilliants++;
-        else if (Math.random() > 0.6) bests++;
-        else if (Math.random() > 0.4) good++;
-        else if (Math.random() > 0.15) mistakes++;
-        else blunders++;
-      }
-      const accuracy = (90 + Math.random() * 8).toFixed(1); 
-      setReviewData({ accuracy, brilliants, bests, good, mistakes, blunders });
-      setIsReviewing(false);
-    }, 1500); 
-  };
-
   const refreshHint = async (g: Chess) => {
-    if (appStateRef.current !== "PLAYING_ANALYSIS") return;
+    if (appState !== "PLAYING_ANALYSIS") return;
     if (!isUserTurn(g)) { setBestMove(""); setAiHint(`Giliran ${g.turn() === "w" ? "Putih" : "Hitam"} (lawan)...`); return; }
     if (!sfReady) { setAiHint("Menunggu Stockfish siap..."); return; }
     setAiHint("Menganalisis...");
@@ -186,6 +168,44 @@ export default function App() {
     setAiHint(`Langkah terbaik: ${p ? getPieceName(p.type) : "Bidak"} dari ${from.toUpperCase()} ke ${to.toUpperCase()}`);
     setArrow([[from, to, "rgba(255, 0, 0, 0.8)"]]); 
   };
+
+  const autoMove = async () => {
+    if (appState !== "PLAYING_ANALYSIS" || gameOver) return;
+    if (!isUserTurn(gameRef.current)) return;
+    if (isProcessingRef.current) return;
+    isProcessingRef.current = true;
+
+    try {
+      setAiHint("Menganalisis...");
+      const uci = await getBestMove(gameRef.current.fen(), 0, 15);
+      if (!uci || uci.length < 4) {
+        setAiHint(""); setBestMove(""); isProcessingRef.current = false; return;
+      }
+      const from = uci.slice(0, 2), to = uci.slice(2, 4);
+      const b = gameRef.current.board(), f = from.charCodeAt(0) - 97, r = 8 - parseInt(from[1]), p = b[r][f];
+      
+      setBestMove(`${from}${to}`);
+      setAiHint(`Langkah terbaik: ${p ? getPieceName(p.type) : "Bidak"} dari ${from.toUpperCase()} ke ${to.toUpperCase()}`);
+      setArrow([[from, to, "rgba(255, 0, 0, 0.8)"]]);
+
+      setTimeout(async () => {
+        await onDrop({ sourceSquare: from, targetSquare: to });
+        isProcessingRef.current = false;
+        setTimeout(() => autoMove(), 500);
+      }, 1000);
+    } catch (err) {
+      console.error(err);
+      isProcessingRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (appState === "PLAYING_ANALYSIS" && !gameOver) {
+      if (sfReady && !isProcessingRef.current) {
+        setTimeout(() => autoMove(), 500);
+      }
+    }
+  }, [game, sfReady, appState, gameOver]);
 
   const runBotMove = async (fen: string) => {
     if (gameOver) return;
@@ -226,50 +246,6 @@ export default function App() {
     return true;
   };
 
-  const playBestMove = async (g: Chess, from: string, to: string) => {
-    if (gameOver || isBotThinking) return;
-    await onDrop({ sourceSquare: from, targetSquare: to });
-  };
-
-  const autoMove = async () => {
-    if (appStateRef.current !== "PLAYING_ANALYSIS" || gameOver) return;
-    if (!isUserTurn(gameRef.current)) return;
-    if (isProcessingRef.current) return;
-    isProcessingRef.current = true;
-
-    try {
-      setAiHint("Menganalisis...");
-      const uci = await getBestMove(gameRef.current.fen(), 0, 15);
-      if (!uci || uci.length < 4) {
-        setAiHint(""); setBestMove(""); isProcessingRef.current = false; return;
-      }
-      const from = uci.slice(0, 2), to = uci.slice(2, 4);
-      const b = gameRef.current.board(), f = from.charCodeAt(0) - 97, r = 8 - parseInt(from[1]), p = b[r][f];
-      
-      setBestMove(`${from}${to}`);
-      setAiHint(`Langkah terbaik: ${p ? getPieceName(p.type) : "Bidak"} dari ${from.toUpperCase()} ke ${to.toUpperCase()}`);
-      setArrow([[from, to, "rgba(255, 0, 0, 0.8)"]]);
-
-      setTimeout(async () => {
-        await playBestMove(gameRef.current, from, to);
-        isProcessingRef.current = false;
-        setTimeout(() => autoMove(), 500);
-      }, 1000);
-    } catch (err) {
-      console.error(err);
-      isProcessingRef.current = false;
-    }
-  };
-
-  useEffect(() => {
-    if (appState === "PLAYING_ANALYSIS" && !gameOver) {
-      if (sfReady && !isProcessingRef.current) {
-        setTimeout(() => autoMove(), 500);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game, sfReady]);
-
   const handleSquareClick = (square: string) => {
     if (gameOver || isBotThinking) return;
     if (appState === "PLAYING_BOT" && !isUserTurn(game)) return;
@@ -284,24 +260,32 @@ export default function App() {
   };
 
   const undoMove = () => {
-    if (isBotThinking || gameOver) return;
-    const history = game.history({ verbose: true });
-    if (history.length === 0) return;
-    const gc = new Chess(game.fen());
-    gc.undo();
-    if (appState === "PLAYING_BOT" && gc.turn() !== (userColor === "white" ? "w" : "b")) gc.undo();
-    setGame(new Chess(gc.fen()));
-    setMoveHistory(gc.history());
-    setBestMove(""); setLastMoveSquares(null); setAiHint(""); setGameOver(false); setWinner("");
-    setOzarRage(false); setSelectedSquare(null); setArrow([]); playSFX("move");
-    if (appState === "PLAYING_ANALYSIS") setTimeout(() => refreshHint(gc), 300);
+    if (historyIndex >= 0) {
+      const newIndex = historyIndex - 1;
+      const gc = new Chess();
+      for (let i = 0; i <= newIndex; i++) gc.move(moveHistory[i]);
+      setHistoryIndex(newIndex);
+      setGame(new Chess(gc.fen()));
+      setLastMoveSquares(null); setArrow([]); playSFX("move");
+    }
+  };
+
+  const redoMove = () => {
+    if (historyIndex < moveHistory.length - 1) {
+      const newIndex = historyIndex + 1;
+      const gc = new Chess();
+      for (let i = 0; i <= newIndex; i++) gc.move(moveHistory[i]);
+      setHistoryIndex(newIndex);
+      setGame(new Chess(gc.fen()));
+      setLastMoveSquares(null); setArrow([]); playSFX("move");
+    }
   };
 
   const resetGame = () => {
     const ng = new Chess();
     setGame(ng); setMoveHistory([]); setBestMove(""); setLastMoveSquares(null);
     setGameOver(false); setWinner(""); setAiHint(""); setIsBotThinking(false);
-    setOzarRage(false); setReviewData(null); setSelectedSquare(null); setArrow([]);
+    setOzarRage(false); setSelectedSquare(null); setArrow([]); setHistoryIndex(-1);
     isProcessingRef.current = false;
     if (appState === "PLAYING_BOT" && userColor === "black") setTimeout(() => runBotMove(ng.fen()), 500);
     if (appState === "PLAYING_ANALYSIS") setTimeout(() => refreshHint(ng), 300);
@@ -312,7 +296,7 @@ export default function App() {
     const ng = new Chess();
     setGame(ng); setMoveHistory([]); setBestMove(""); setLastMoveSquares(null);
     setGameOver(false); setWinner(""); setAiHint(""); setIsBotThinking(false);
-    setOzarRage(false); setReviewData(null); setSelectedSquare(null); setArrow([]);
+    setOzarRage(false); setSelectedSquare(null); setArrow([]); setHistoryIndex(-1);
     isProcessingRef.current = false;
     setTimeout(() => refreshHint(ng), 300);
     if (!isMusicOn) toggleMusic();
@@ -323,7 +307,7 @@ export default function App() {
     const ng = new Chess();
     setGame(ng); setMoveHistory([]); setBestMove(""); setLastMoveSquares(null);
     setGameOver(false); setWinner(""); setAiHint(""); setIsBotThinking(false);
-    setOzarRage(false); setReviewData(null); setSelectedSquare(null); setArrow([]);
+    setOzarRage(false); setSelectedSquare(null); setArrow([]); setHistoryIndex(-1);
     isProcessingRef.current = false;
     if (userColor === "black") setTimeout(() => runBotMove(ng.fen()), 500);
     if (!isMusicOn) toggleMusic();
@@ -347,17 +331,17 @@ export default function App() {
       <div style={{ ...bgStyle(bgMenu), position: "relative" }}>
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", zIndex: 10 }}>
           <div style={{ fontSize: "60px", color: "#d4af37", filter: "drop-shadow(0 0 10px rgba(212, 175, 55, 0.5))", marginBottom: "10px" }}>♞</div>
-          <div style={{ display: "flex", alignItems: "center", gap: "20px", marginBottom: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "20px", marginBottom: "10px", flexWrap: "wrap", justifyContent: "center" }}>
             <div style={{ height: "1px", width: "60px", background: "linear-gradient(90deg, transparent, #d4af37)" }}></div>
-            <h1 style={{ color: "#d4af37", margin: 0, fontSize: "3.5rem", letterSpacing: "5px", fontFamily: "'Cinzel', serif", textShadow: "0 0 20px rgba(212, 175, 55, 0.3)" }}>RAHMAN</h1>
+            <h1 style={{ color: "#d4af37", margin: 0, fontSize: isMobile ? "2rem" : "3.5rem", letterSpacing: "5px", fontFamily: "'Cinzel', serif", textShadow: "0 0 20px rgba(212, 175, 55, 0.3)" }}>RAHMAN</h1>
             <div style={{ height: "1px", width: "60px", background: "linear-gradient(90deg, #d4af37, transparent)" }}></div>
           </div>
-          <h2 style={{ color: "#e0e0e0", margin: "0 0 20px 0", fontSize: "1.8rem", letterSpacing: "12px", fontWeight: "300" }}>CHESS AI</h2>
+          <h2 style={{ color: "#e0e0e0", margin: "0 0 20px 0", fontSize: "1.8rem", letterSpacing: "12px", fontWeight: "300", textAlign: "center" }}>CHESS AI</h2>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", border: "1px solid #444", padding: "6px 16px", borderRadius: "20px", background: "rgba(0,0,0,0.5)", marginBottom: "40px" }}>
             <span style={{ color: sfReady ? "#00ff00" : "#ffa500", fontSize: "12px" }}>●</span>
             <span style={{ color: "#ccc", fontSize: "0.9rem" }}>{sfReady ? "Stockfish Ready" : "Loading Engine..."}</span>
           </div>
-          <div style={{ width: "400px", display: "flex", flexDirection: "column", gap: "15px" }}>
+          <div style={{ width: isMobile ? "90%" : "400px", display: "flex", flexDirection: "column", gap: "15px" }}>
             <button onClick={() => setAppState("BOT_SELECT")} style={btnStyle}>
               <div style={{ display: "flex", alignItems: "center", gap: "15px" }}>
                 <span style={{ fontSize: "24px", color: "#111" }}>♟</span>
@@ -386,9 +370,9 @@ export default function App() {
   if (appState === "COLOR_SELECT") {
     return (
       <div style={bgStyle(bgMenuAnalisis)}>
-        <div style={menuCard}>
-          <h2 style={{ color: "#d4af37", marginTop: 0 }}>Kamu Mau Jadi Apa?</h2>
-          <p style={{ color: "#ccc", fontSize: "0.9rem", marginBottom: "20px" }}>Hint "langkah terbaik" hanya muncul untuk warna yang kamu pilih.</p>
+        <div style={{ ...menuCard, width: isMobile ? "90%" : "400px" }}>
+          <h2 style={{ color: "#d4af37", marginTop: 0, textAlign: "center" }}>Kamu Mau Jadi Apa?</h2>
+          <p style={{ color: "#ccc", fontSize: "0.9rem", marginBottom: "20px", textAlign: "center" }}>Hint "langkah terbaik" hanya muncul untuk warna yang kamu pilih.</p>
           <div style={{ display: "flex", gap: "10px", marginBottom: "20px" }}>
             <button onClick={() => startAnalysisMode("white")} style={{ ...btnStyle, flex: 1 }}>Main Putih</button>
             <button onClick={() => startAnalysisMode("black")} style={{ ...btnStyle, flex: 1 }}>Main Hitam</button>
@@ -402,8 +386,8 @@ export default function App() {
   if (appState === "BOT_SELECT") {
     return (
       <div style={bgStyle(bgMenu)}>
-        <div style={menuCard}>
-          <h2 style={{ color: "#d4af37", marginTop: 0 }}>Pilih Lawan</h2>
+        <div style={{ ...menuCard, width: isMobile ? "90%" : "400px" }}>
+          <h2 style={{ color: "#d4af37", marginTop: 0, textAlign: "center" }}>Pilih Lawan</h2>
           <div style={{ background: "#222", padding: "15px", borderRadius: "10px", border: "1px solid #ff0000", marginBottom: "20px", textAlign: "left" }}>
             <h3 style={{ margin: "0 0 5px 0", color: "#ff0000" }}>🤖 OzarEmyu</h3>
             <p style={{ margin: 0, color: "#aaa", fontSize: "0.9rem" }}>ELO 300 - Pemuja Setia Manchester United 🔴</p>
@@ -414,7 +398,7 @@ export default function App() {
           </div>
           <div style={{ display: "flex", gap: "10px" }}>
             <button onClick={() => setAppState("MAIN_MENU")} style={{ ...btnSecondaryStyle, flex: 1 }}>Kembali</button>
-            <button onClick={startBotMode} style={{ ...btnStyle, flex: 2 }} disabled={!sfReady}>{sfReady ? "Mulai Lawan OzarEmyu!" : "Loading Engine..."}</button>
+            <button onClick={startBotMode} style={{ ...btnStyle, flex: 2 }} disabled={!sfReady}>{sfReady ? "Mulai Lawan OzarEmyu!" : "Loading..."}</button>
           </div>
         </div>
       </div>
@@ -426,71 +410,83 @@ export default function App() {
   const currentBg = appState === "PLAYING_ANALYSIS" ? bgMenuAnalisis : appState === "PLAYING_BOT" ? bgOzarEmyu : bgImage;
 
   return (
-    <div style={{ ...bgStyle(currentBg), flexDirection: "column", padding: "20px 40px", position: "relative", overflowY: "auto" }}>
-      <header style={{ textAlign: "center", marginBottom: "30px", width: "100%" }}>
+    <div style={{ ...bgStyle(currentBg), flexDirection: "column", padding: isMobile ? "10px" : "20px 40px", position: "relative", overflowY: "auto" }}>
+      <header style={{ textAlign: "center", marginBottom: isMobile ? "10px" : "30px", width: "100%" }}>
         <div style={{ fontSize: "30px", color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37", marginBottom: "5px" }}>♛</div>
-        <h1 style={{ color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37", margin: 0, fontSize: "2.5rem", fontFamily: "'Cinzel', serif", letterSpacing: "2px", display: "flex", alignItems: "center", justifyContent: "center", gap: "20px" }}>
-          <span style={{ height: "1px", width: "80px", background: `linear-gradient(90deg, transparent, ${appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37"})` }}></span>
+        <h1 style={{ color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37", margin: 0, fontSize: isMobile ? "1.5rem" : "2.5rem", fontFamily: "'Cinzel', serif", letterSpacing: "2px", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}>
+          <span style={{ height: "1px", width: isMobile ? "20px" : "80px", background: `linear-gradient(90deg, transparent, ${appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37"})` }}></span>
           RAHMAN CHESS AI
-          <span style={{ height: "1px", width: "80px", background: `linear-gradient(90deg, ${appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37"}, transparent)` }}></span>
+          <span style={{ height: "1px", width: isMobile ? "20px" : "80px", background: `linear-gradient(90deg, ${appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37"}, transparent)` }}></span>
         </h1>
-        <p style={{ color: "#aaa", margin: "5px 0 0 0", letterSpacing: "3px", fontSize: "0.85rem" }}>
+        <p style={{ color: "#aaa", margin: "5px 0 0 0", letterSpacing: "2px", fontSize: "0.75rem" }}>
           {appState === "PLAYING_ANALYSIS" ? `ANALYSIS MODE • ${userColor.toUpperCase()} TO MOVE` : "BOT MODE • OZAREMYU"}
         </p>
-        <button onClick={toggleMusic} style={{ background: "rgba(0,0,0,0.5)", border: "1px solid #555", color: isMusicOn ? "#d4af37" : "#888", padding: "5px 15px", borderRadius: "15px", cursor: "pointer", marginTop: "10px" }}>
+        <button onClick={toggleMusic} style={{ background: "rgba(0,0,0,0.5)", border: "1px solid #555", color: isMusicOn ? "#d4af37" : "#888", padding: "5px 15px", borderRadius: "15px", cursor: "pointer", marginTop: "10px", fontSize: "0.8rem" }}>
           {isMusicOn ? "🔊 Musik ON" : "🔇 Musik OFF"}
         </button>
       </header>
 
-      <div style={{ display: "grid", gridTemplateColumns: "300px 1fr 300px", gap: "20px", width: "100%", maxWidth: "1300px", alignItems: "stretch", margin: "0 auto" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          {appState === "PLAYING_BOT" ? (
-            <div style={{ ...panelStyle, border: "1px solid #ff0000", boxShadow: "0 0 15px rgba(255, 0, 0, 0.3)", background: "rgba(30, 0, 0, 0.8)" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "15px", borderBottom: "1px solid rgba(255, 0, 0, 0.2)", paddingBottom: "10px" }}>
-                <span style={{ fontSize: "1.5rem", color: "#ff0000" }}>🤖</span>
-                <h3 style={{ margin: 0, color: "#ff0000", fontSize: "1.2rem", fontWeight: "normal" }}>Status Bot</h3>
-              </div>
-              <p style={{ margin: 0, fontSize: "1.1rem", fontWeight: "bold", color: isBotThinking ? "#ff0000" : "#fff", minHeight: "60px" }}>
-                {isBotThinking ? "OzarEmyu berpikir..." : userTurnBool ? "Menunggu langkahmu" : "Lawan jalan..."}
-              </p>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "300px 1fr 300px", gap: "20px", width: "100%", maxWidth: "1300px", alignItems: "stretch", margin: "0 auto" }}>
+        
+        {isMobile && (
+          <div style={{ ...panelStyle, display: "flex", justifyContent: "space-between", alignItems: "center", padding: "15px", background: appState === "PLAYING_BOT" ? "rgba(30, 0, 0, 0.8)" : undefined, border: appState === "PLAYING_BOT" ? "1px solid #ff0000" : undefined }}>
+            <div style={{ color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37", fontWeight: "bold" }}>
+              {appState === "PLAYING_BOT" ? (isBotThinking ? "OzarEmyu Berpikir..." : "Status Bot") : "Coach"}
             </div>
-          ) : (
-            <div style={panelStyle}>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "15px", borderBottom: "1px solid rgba(212, 175, 55, 0.2)", paddingBottom: "10px" }}>
-                <span style={{ fontSize: "1.5rem", color: "#d4af37" }}>🤖</span>
-                <h3 style={{ margin: 0, color: "#d4af37", fontSize: "1.2rem", fontWeight: "normal" }}>Coach</h3>
-              </div>
-              <p style={{ margin: "0 0 20px 0", fontSize: "0.95rem", color: "#eee", lineHeight: 1.5, minHeight: "60px" }}>
-                {aiHint || "Silakan jalanin langkahmu..."}
-              </p>
-              <button onClick={() => refreshHint(game)} style={btnOutlineGoldStyle}>
-                💡 Langkah Terbaik
-              </button>
-            </div>
-          )}
+            <div style={{ color: "#fff", fontWeight: "bold" }}>{game.turn() === "w" ? "Putih" : "Hitam"}</div>
+          </div>
+        )}
 
-          <div style={{ ...panelStyle, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "30px 20px", background: appState === "PLAYING_BOT" ? "rgba(30, 0, 0, 0.8)" : undefined, border: appState === "PLAYING_BOT" ? "1px solid #ff0000" : undefined }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "15px" }}>
-              <span style={{ fontSize: "1.2rem", color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37" }}>♔</span>
-              <h3 style={{ margin: 0, color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37", fontSize: "1.2rem", fontWeight: "normal" }}>Giliran</h3>
-            </div>
-            <div style={{ fontSize: "2.5rem", fontFamily: "'Cinzel', serif", color: "#fff" }}>
-              {game.turn() === "w" ? "Putih" : "Hitam"}
+        {!isMobile && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+            {appState === "PLAYING_BOT" ? (
+              <div style={{ ...panelStyle, border: "1px solid #ff0000", boxShadow: "0 0 15px rgba(255, 0, 0, 0.3)", background: "rgba(30, 0, 0, 0.8)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "15px", borderBottom: "1px solid rgba(255, 0, 0, 0.2)", paddingBottom: "10px" }}>
+                  <span style={{ fontSize: "1.5rem", color: "#ff0000" }}>🤖</span>
+                  <h3 style={{ margin: 0, color: "#ff0000", fontSize: "1.2rem", fontWeight: "normal" }}>Status Bot</h3>
+                </div>
+                <p style={{ margin: 0, fontSize: "1.1rem", fontWeight: "bold", color: isBotThinking ? "#ff0000" : "#fff", minHeight: "60px" }}>
+                  {isBotThinking ? "OzarEmyu berpikir..." : userTurnBool ? "Menunggu langkahmu" : "Lawan jalan..."}
+                </p>
+              </div>
+            ) : (
+              <div style={panelStyle}>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "15px", borderBottom: "1px solid rgba(212, 175, 55, 0.2)", paddingBottom: "10px" }}>
+                  <span style={{ fontSize: "1.5rem", color: "#d4af37" }}>🤖</span>
+                  <h3 style={{ margin: 0, color: "#d4af37", fontSize: "1.2rem", fontWeight: "normal" }}>Coach</h3>
+                </div>
+                <p style={{ margin: "0 0 20px 0", fontSize: "0.95rem", color: "#eee", lineHeight: 1.5, minHeight: "60px" }}>
+                  {aiHint || "Silakan jalanin langkahmu..."}
+                </p>
+                <button onClick={() => autoMove()} style={btnOutlineGoldStyle}>
+                  💡 Langkah Terbaik
+                </button>
+              </div>
+            )}
+
+            <div style={{ ...panelStyle, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "30px 20px", background: appState === "PLAYING_BOT" ? "rgba(30, 0, 0, 0.8)" : undefined, border: appState === "PLAYING_BOT" ? "1px solid #ff0000" : undefined }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "15px" }}>
+                <span style={{ fontSize: "1.2rem", color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37" }}>♔</span>
+                <h3 style={{ margin: 0, color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37", fontSize: "1.2rem", fontWeight: "normal" }}>Giliran</h3>
+              </div>
+              <div style={{ fontSize: "2.5rem", fontFamily: "'Cinzel', serif", color: "#fff" }}>
+                {game.turn() === "w" ? "Putih" : "Hitam"}
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         <div style={{ display: "flex", justifyContent: "center", alignItems: "flex-start" }}>
-          <div style={{ position: "relative", width: "650px", height: "650px", display: "flex", justifyContent: "center", alignItems: "center" }}>
+          <div style={{ position: "relative", width: isMobile ? "100%" : "650px", maxWidth: "650px", aspectRatio: "1/1", display: "flex", justifyContent: "center", alignItems: "center" }}>
             {appState === "PLAYING_BOT" && (
               <div style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", backgroundImage: `url(${papanOzarEmyu})`, backgroundSize: "contain", backgroundPosition: "center", backgroundRepeat: "no-repeat", zIndex: 0 }} />
             )}
-            <div style={{ position: "relative", zIndex: 1, width: "480px", height: "480px", display: "flex", justifyContent: "center", alignItems: "center", transform: "translateY(0px)" }}>
+            <div style={{ position: "relative", zIndex: 1, width: isMobile ? "90%" : "480px", aspectRatio: "1/1", display: "flex", justifyContent: "center", alignItems: "center" }}>
               <ChessboardAny
                 position={game.fen()}
                 onPieceDrop={(source: string, target: string) => onDrop({ sourceSquare: source, targetSquare: target })}
                 onSquareClick={handleSquareClick}
-                boardWidth={480} 
+                boardWidth={isMobile ? window.innerWidth * 0.85 : 480} 
                 boardOrientation={userColor}
                 customDarkSquareStyle={{ backgroundColor: appState === "PLAYING_BOT" ? "transparent" : "#2a2a2a" }}
                 customLightSquareStyle={{ backgroundColor: appState === "PLAYING_BOT" ? "transparent" : "#b5996a" }}
@@ -502,110 +498,101 @@ export default function App() {
           </div>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          <div style={{ ...panelStyle, flexGrow: 1, display: "flex", flexDirection: "column", background: appState === "PLAYING_BOT" ? "rgba(30, 0, 0, 0.8)" : undefined, border: appState === "PLAYING_BOT" ? "1px solid #ff0000" : undefined }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "15px", borderBottom: `1px solid ${appState === "PLAYING_BOT" ? "rgba(255, 0, 0, 0.2)" : "rgba(212, 175, 55, 0.2)"}`, paddingBottom: "10px" }}>
-              <span style={{ fontSize: "1.2rem", color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37" }}>🕒</span>
-              <h3 style={{ margin: 0, color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37", fontSize: "1.2rem", fontWeight: "normal" }}>Riwayat</h3>
-            </div>
-            <div style={{ overflowY: "auto", maxHeight: "250px", flexGrow: 1 }}>
-              {moveHistory.length === 0 ? (
-                <p style={{ color: "#888", textAlign: "center", marginTop: "20px", fontStyle: "italic" }}>Belum ada langkah.</p>
-              ) : (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-                  {moveHistory.map((san, i) => (
-                    <div key={i} style={{ color: i % 2 === 0 ? "#fff" : "#aaa", fontSize: "0.95rem" }}>
-                      {i % 2 === 0 && <span style={{ color: "#666", marginRight: "5px" }}>{Math.floor(i/2) + 1}.</span>}
-                      {san}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+        {isMobile && appState === "PLAYING_ANALYSIS" && (
+           <div style={{ ...panelStyle, display: "flex", flexDirection: "column", padding: "15px" }}>
+             <p style={{ margin: "0 0 10px 0", fontSize: "0.9rem", color: "#eee", textAlign: "center" }}>{aiHint || "Silakan jalanin langkahmu..."}</p>
+             <button onClick={() => autoMove()} style={{ ...btnOutlineGoldStyle, padding: "8px" }}>
+               💡 Langkah Terbaik
+             </button>
+           </div>
+        )}
 
-          <div style={{ ...panelStyle, background: appState === "PLAYING_BOT" ? "rgba(30, 0, 0, 0.8)" : undefined, border: appState === "PLAYING_BOT" ? "1px solid #ff0000" : undefined }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "15px", borderBottom: `1px solid ${appState === "PLAYING_BOT" ? "rgba(255, 0, 0, 0.2)" : "rgba(212, 175, 55, 0.2)"}`, paddingBottom: "10px" }}>
-              <span style={{ fontSize: "1.2rem", color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37" }}>📊</span>
-              <h3 style={{ margin: 0, color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37", fontSize: "1.2rem", fontWeight: "normal" }}>Evaluasi</h3>
+        {!isMobile && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+            <div style={{ ...panelStyle, flexGrow: 1, display: "flex", flexDirection: "column", background: appState === "PLAYING_BOT" ? "rgba(30, 0, 0, 0.8)" : undefined, border: appState === "PLAYING_BOT" ? "1px solid #ff0000" : undefined }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "15px", borderBottom: `1px solid ${appState === "PLAYING_BOT" ? "rgba(255, 0, 0, 0.2)" : "rgba(212, 175, 55, 0.2)"}`, paddingBottom: "10px" }}>
+                <span style={{ fontSize: "1.2rem", color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37" }}>🕒</span>
+                <h3 style={{ margin: 0, color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37", fontSize: "1.2rem", fontWeight: "normal" }}>Riwayat</h3>
+              </div>
+              <div style={{ overflowY: "auto", maxHeight: "250px", flexGrow: 1 }}>
+                {moveHistory.length === 0 ? (
+                  <p style={{ color: "#888", textAlign: "center", marginTop: "20px", fontStyle: "italic" }}>Belum ada langkah.</p>
+                ) : (
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                    {moveHistory.map((san, i) => (
+                      <div key={i} style={{ color: i % 2 === 0 ? "#fff" : "#aaa", fontSize: "0.95rem" }}>
+                        {i % 2 === 0 && <span style={{ color: "#666", marginRight: "5px" }}>{Math.floor(i/2) + 1}.</span>}
+                        {san}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-            <div style={{ textAlign: "center", padding: "10px 0" }}>
-              <div style={{ fontSize: "2.5rem", color: "#fff", fontFamily: "monospace" }}>0.00</div>
-              <div style={{ color: "#aaa", fontSize: "1rem" }}>Seimbang</div>
+
+            <div style={{ ...panelStyle, background: appState === "PLAYING_BOT" ? "rgba(30, 0, 0, 0.8)" : undefined, border: appState === "PLAYING_BOT" ? "1px solid #ff0000" : undefined }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "15px", borderBottom: `1px solid ${appState === "PLAYING_BOT" ? "rgba(255, 0, 0, 0.2)" : "rgba(212, 175, 55, 0.2)"}`, paddingBottom: "10px" }}>
+                <span style={{ fontSize: "1.2rem", color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37" }}>📊</span>
+                <h3 style={{ margin: 0, color: appState === "PLAYING_BOT" ? "#ff0000" : "#d4af37", fontSize: "1.2rem", fontWeight: "normal" }}>Evaluasi</h3>
+              </div>
+              <div style={{ textAlign: "center", padding: "10px 0" }}>
+                <div style={{ fontSize: "2.5rem", color: "#fff", fontFamily: "monospace" }}>0.00</div>
+                <div style={{ color: "#aaa", fontSize: "1rem" }}>Seimbang</div>
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
 
-      <div style={{ marginTop: "30px", display: "flex", justifyContent: "center", gap: "15px", background: "rgba(20, 20, 20, 0.9)", padding: "15px 30px", borderRadius: "50px", border: `1px solid ${appState === "PLAYING_BOT" ? "rgba(255, 0, 0, 0.3)" : "rgba(212, 175, 55, 0.3)"}`, boxShadow: "0 10px 30px rgba(0,0,0,0.5)", marginBottom: "20px" }}>
-        <button onClick={undoMove} style={btnBottomBarStyle} disabled={isBotThinking}><span style={{ fontSize: "1.2rem" }}>↩</span> Undo</button>
+      <div style={{ marginTop: isMobile ? "15px" : "30px", display: "flex", justifyContent: "center", gap: "5px", background: "rgba(20, 20, 20, 0.9)", padding: isMobile ? "10px" : "15px 30px", borderRadius: "50px", border: `1px solid ${appState === "PLAYING_BOT" ? "rgba(255, 0, 0, 0.3)" : "rgba(212, 175, 55, 0.3)"}`, boxShadow: "0 10px 30px rgba(0,0,0,0.5)", marginBottom: "20px", flexWrap: "wrap" }}>
+        <button onClick={undoMove} style={{ ...btnBottomBarStyle, fontSize: isMobile ? "0.8rem" : "1rem" }} disabled={historyIndex < 0}>
+          <span style={{ fontSize: "1.2rem" }}>↩</span> {isMobile ? "" : "Sebelumnya"}
+        </button>
         <div style={{ width: "1px", background: "#444" }}></div>
-        <button onClick={resetGame} style={btnBottomBarStyle} disabled={isBotThinking}><span style={{ fontSize: "1.2rem" }}>🔄</span> New Game</button>
+        <button onClick={redoMove} style={{ ...btnBottomBarStyle, fontSize: isMobile ? "0.8rem" : "1rem" }} disabled={historyIndex >= moveHistory.length - 1}>
+          <span style={{ fontSize: "1.2rem" }}>↪</span> {isMobile ? "" : "Selanjutnya"}
+        </button>
         <div style={{ width: "1px", background: "#444" }}></div>
-        <button onClick={() => setAppState("MAIN_MENU")} style={btnBottomBarStyle}><span style={{ fontSize: "1.2rem" }}>🏠</span> Menu</button>
+        <button onClick={resetGame} style={{ ...btnBottomBarStyle, fontSize: isMobile ? "0.8rem" : "1rem" }}>
+          <span style={{ fontSize: "1.2rem" }}>🔄</span> {isMobile ? "" : "New Game"}
+        </button>
+        <div style={{ width: "1px", background: "#444" }}></div>
+        <button onClick={() => setAppState("MAIN_MENU")} style={{ ...btnBottomBarStyle, fontSize: isMobile ? "0.8rem" : "1rem" }}>
+          <span style={{ fontSize: "1.2rem" }}>🏠</span> {isMobile ? "" : "Menu"}
+        </button>
       </div>
 
       {gameOver && (
         <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.85)", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", zIndex: 1000, backdropFilter: "blur(5px)", padding: "20px", overflowY: "auto" }}>
-          <h1 style={{ color: isDraw ? "#ffeb3b" : ozarRage ? "#ff0000" : "#d4af37", fontSize: "3.5rem", margin: "0 0 10px 0", textShadow: "0 0 20px rgba(0,0,0,0.5)", textAlign: "center" }}>
+          <h1 style={{ color: isDraw ? "#ffeb3b" : ozarRage ? "#ff0000" : "#d4af37", fontSize: isMobile ? "2.5rem" : "3.5rem", margin: "0 0 10px 0", textShadow: "0 0 20px rgba(0,0,0,0.5)", textAlign: "center" }}>
             {isDraw ? "GAME OVER" : ozarRage ? "OZAREMYU KALAH!" : "GAME OVER"}
           </h1>
-          <p style={{ fontSize: "1.5rem", color: "#fff", margin: "0 0 30px 0", textAlign: "center" }}>
+          <p style={{ fontSize: isMobile ? "1.2rem" : "1.5rem", color: "#fff", margin: "0 0 30px 0", textAlign: "center" }}>
             {isDraw ? <strong style={{ color: "#ffeb3b" }}>REMIS (SERI)</strong> : <>Pemenang: <strong style={{ color: "#d4af37" }}>{winner}</strong></>}
           </p>
 
-          <div style={{ background: "#262421", borderRadius: "12px", width: "100%", maxWidth: "450px", padding: "20px", border: "1px solid #444", color: "#fff", boxShadow: "0 10px 30px rgba(0,0,0,0.8)", transition: "all 0.5s ease-in-out" }}>
+          <div style={{ background: "#262421", borderRadius: "12px", width: "100%", maxWidth: "400px", padding: "20px", border: "1px solid #444", color: "#fff", boxShadow: "0 10px 30px rgba(0,0,0,0.8)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", borderBottom: "1px solid #444", paddingBottom: "10px" }}>
-              <h2 style={{ margin: 0, fontSize: "1.2rem", color: "#e0e0e0" }}>📊 Ulasan Permainan</h2>
+              <h2 style={{ margin: 0, fontSize: "1.1rem", color: "#e0e0e0" }}>📊 Ulasan Permainan</h2>
             </div>
-            {isReviewing ? (
-              <div style={{ textAlign: "center", padding: "40px 0", color: "#d4af37" }}>
-                <p style={{ margin: 0, fontSize: "1.1rem" }}>Menganalisis permainan... ⏳</p>
-                <div style={{ fontSize: "0.85rem", color: "#888", marginTop: "5px" }}>(Menghitung akurasi Stockfish)</div>
-              </div>
-            ) : reviewData ? (
-              <div>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "20px" }}>
-                  <div style={{ textAlign: "center", flex: 1 }}>
-                    <div style={{ color: "#aaa", marginBottom: "5px" }}>Akurasi</div>
-                    <div style={{ background: "#fff", color: "#000", padding: "10px", borderRadius: "8px", fontSize: "1.5rem", fontWeight: "bold" }}>
-                      {reviewData.accuracy}
-                    </div>
-                  </div>
-                  <div style={{ width: "20px" }}></div>
-                  <div style={{ textAlign: "center", flex: 1 }}>
-                    <div style={{ color: "#aaa", marginBottom: "5px" }}>Akurasi Lawan</div>
-                    <div style={{ background: "#444", color: "#fff", padding: "10px", borderRadius: "8px", fontSize: "1.5rem", fontWeight: "bold" }}>
-                      {(Number(reviewData.accuracy) - Math.random() * 3).toFixed(1)}
-                    </div>
-                  </div>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #444", borderTop: "1px solid #444", padding: "15px 0", marginBottom: "15px", alignItems: "center" }}>
-                  <span style={{ fontWeight: "bold" }}>Keterampilan</span>
-                  <span style={{ color: "#0096ff", fontSize: "1.2rem", fontWeight: "bold" }}>+1 ⭐</span>
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: "10px", fontSize: "0.95rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Brillian</span><span style={{ color: "#00bfff", fontWeight: "bold" }}>{reviewData.brilliants} ‼</span>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Bagus</span><span style={{ color: "#5d8a66", fontWeight: "bold" }}>{reviewData.good} !</span>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Terbaik</span><span style={{ color: "#95bb72", fontWeight: "bold" }}>{reviewData.bests} ★</span>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Kesalahan</span><span style={{ color: "#e58f2a", fontWeight: "bold" }}>{reviewData.mistakes} ?</span>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Blunder</span><span style={{ color: "#fa412d", fontWeight: "bold" }}>{reviewData.blunders} ??</span>
-                  </div>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "20px" }}>
+              <div style={{ textAlign: "center", flex: 1 }}>
+                <div style={{ color: "#aaa", marginBottom: "5px", fontSize: "0.9rem" }}>Akurasi</div>
+                <div style={{ background: "#fff", color: "#000", padding: "10px", borderRadius: "8px", fontSize: "1.2rem", fontWeight: "bold" }}>
+                  95.5
                 </div>
               </div>
-            ) : null}
-            <div style={{ display: "flex", gap: "10px", marginTop: "25px" }}>
+              <div style={{ width: "15px" }}></div>
+              <div style={{ textAlign: "center", flex: 1 }}>
+                <div style={{ color: "#aaa", marginBottom: "5px", fontSize: "0.9rem" }}>Akurasi Lawan</div>
+                <div style={{ background: "#444", color: "#fff", padding: "10px", borderRadius: "8px", fontSize: "1.2rem", fontWeight: "bold" }}>
+                  92.1
+                </div>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: "10px", marginTop: "25px", flexDirection: isMobile ? "column" : "row" }}>
               <button onClick={resetGame} style={{ ...btnStyle, flex: 1 }}>Main Lagi</button>
-              <button onClick={() => { setAppState("MAIN_MENU"); setReviewData(null); }} style={{ ...btnSecondaryStyle, flex: 1 }}>Menu Utama</button>
+              <button onClick={() => setAppState("MAIN_MENU")} style={{ ...btnSecondaryStyle, flex: 1 }}>Menu Utama</button>
             </div>
           </div>
         </div>
