@@ -42,7 +42,6 @@ export default function App() {
   useEffect(() => { gameRef.current = game; }, [game]);
   useEffect(() => { appStateRef.current = appState; }, [appState]);
 
-  // Efek samping untuk inisialisasi AudioContext
   useEffect(() => {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     audioCtxRef.current = new AudioCtx();
@@ -84,87 +83,37 @@ export default function App() {
     });
   };
 
-  // FUNGSI SFX 8-BIT YANG DIUPDATE
   const playSFX = (type: string) => {
     if (!audioCtxRef.current) return;
     const ctx = audioCtxRef.current;
     const now = ctx.currentTime;
-
-    // Efek Suara Gerak
     if (type === "move") {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "square"; // Suara kotak / 8-bit
-      osc.frequency.setValueAtTime(400, now);
-      osc.frequency.exponentialRampToValueAtTime(100, now + 0.1);
-      gain.gain.setValueAtTime(0.2, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(now + 0.1);
-    } 
-    // Efek Suara Makan Bidak (Meledak 8-bit)
-    else if (type === "capture") {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "square"; 
-      
-      // Suara meledak cepat
-      osc.frequency.setValueAtTime(150, now);
-      osc.frequency.exponentialRampToValueAtTime(50, now + 0.3);
-      
-      // Noise/gain
-      gain.gain.setValueAtTime(0.3, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
-      
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(now + 0.3);
-    }
-    // Efek Suara Game Over
-    else if (type === "gameover") {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sawtooth";
-      osc.frequency.setValueAtTime(300, now);
-      osc.frequency.exponentialRampToValueAtTime(80, now + 1.5);
-      gain.gain.setValueAtTime(0.2, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 1.5);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(now + 1.5);
-    }
-    // Efek Suara Kemenangan 8-bit
-    else if (type === "8bit") {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "square";
-      
-      // Nada naik turun
-      osc.frequency.setValueAtTime(400, now);
-      osc.frequency.setValueAtTime(600, now + 0.1);
-      osc.frequency.setValueAtTime(800, now + 0.2);
-      osc.frequency.setValueAtTime(1000, now + 0.3);
-      
-      gain.gain.setValueAtTime(0.2, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
-      
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(now + 0.5);
+      const osc = ctx.createOscillator(); const gain = ctx.createGain();
+      osc.type = "square"; osc.frequency.setValueAtTime(400, now); osc.frequency.exponentialRampToValueAtTime(100, now + 0.1);
+      gain.gain.setValueAtTime(0.2, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+      osc.connect(gain); gain.connect(ctx.destination); osc.start(); osc.stop(now + 0.1);
+    } else if (type === "capture") {
+      const osc = ctx.createOscillator(); const gain = ctx.createGain();
+      osc.type = "square"; osc.frequency.setValueAtTime(150, now); osc.frequency.exponentialRampToValueAtTime(50, now + 0.3);
+      gain.gain.setValueAtTime(0.3, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+      osc.connect(gain); gain.connect(ctx.destination); osc.start(); osc.stop(now + 0.3);
+    } else if (type === "gameover") {
+      const osc = ctx.createOscillator(); const gain = ctx.createGain();
+      osc.type = "sawtooth"; osc.frequency.setValueAtTime(300, now); osc.frequency.exponentialRampToValueAtTime(80, now + 1.5);
+      gain.gain.setValueAtTime(0.2, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 1.5);
+      osc.connect(gain); gain.connect(ctx.destination); osc.start(); osc.stop(now + 1.5);
+    } else if (type === "8bit") {
+      const osc = ctx.createOscillator(); const gain = ctx.createGain();
+      osc.type = "square"; osc.frequency.setValueAtTime(400, now); osc.frequency.setValueAtTime(600, now + 0.1);
+      osc.frequency.setValueAtTime(800, now + 0.2); osc.frequency.setValueAtTime(1000, now + 0.3);
+      gain.gain.setValueAtTime(0.2, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+      osc.connect(gain); gain.connect(ctx.destination); osc.start(); osc.stop(now + 0.5);
     }
   };
 
-  const toggleMusic = () => {
-    setIsMusicOn(!isMusicOn);
-  };
-
+  const toggleMusic = () => setIsMusicOn(!isMusicOn);
   const isUserTurn = (g: Chess) => g.turn() === (userColor === "white" ? "w" : "b");
-
+  
   const getPieceName = (p: string) => {
     const n = p.toUpperCase();
     return n === "P" ? "Pion" : n === "N" ? "Kuda" : n === "B" ? "Uskup" : n === "R" ? "Benteng" : n === "Q" ? "Ratu" : n === "K" ? "Raja" : "Bidak";
@@ -174,123 +123,12 @@ export default function App() {
     try {
       const move = g.move({ from, to, promotion: promo });
       if (!move) return null;
-      
-      if ((move as any).captured) playSFX("capture");
-      else playSFX("move");
-      
+      if ((move as any).captured) playSFX("capture"); else playSFX("move");
       setLastMoveSquares({ from, to });
       setMoveHistory((prev) => [...prev, move.san]);
       setGame(new Chess(g.fen()));
       return move;
-    } catch {
-      return null;
-    }
-  };
-
-  const onDrop = async ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string }) => {
-    if (gameOver || isBotThinking) return false;
-    if (appState === "PLAYING_BOT" && !isUserTurn(game)) return false;
-    const gc = new Chess(game.fen());
-    const applied = applyMove(gc, sourceSquare, targetSquare);
-    if (!applied) return false;
-    if (checkGameOver(gc)) return true;
-    setBestMove("");
-    setAiHint("");
-    setSelectedSquare(null);
-    setArrow([]);
-    
-    if (appState === "PLAYING_ANALYSIS") setTimeout(() => refreshHint(gc), 300);
-    else if (appState === "PLAYING_BOT") await runBotMove(gc.fen());
-    return true;
-  };
-
-  const playBestMove = async (g: Chess, from: string, to: string) => {
-    if (gameOver || isBotThinking) return;
-    await onDrop({ sourceSquare: from, targetSquare: to });
-  };
-
-  const autoMove = async () => {
-    if (appStateRef.current !== "PLAYING_ANALYSIS" || gameOver) return;
-    if (!isUserTurn(gameRef.current)) return;
-    if (isProcessingRef.current) return;
-    isProcessingRef.current = true;
-
-    try {
-      setAiHint("Menganalisis...");
-      const uci = await getBestMove(gameRef.current.fen(), 0, 15);
-      
-      if (!uci || uci.length < 4) {
-        setAiHint("");
-        setBestMove("");
-        isProcessingRef.current = false;
-        return;
-      }
-      
-      const from = uci.slice(0, 2), to = uci.slice(2, 4);
-      const b = gameRef.current.board(), f = from.charCodeAt(0) - 97, r = 8 - parseInt(from[1]), p = b[r][f];
-      
-      setBestMove(`${from}${to}`);
-      setAiHint(`Langkah terbaik: ${p ? getPieceName(p.type) : "Bidak"} dari ${from.toUpperCase()} ke ${to.toUpperCase()}`);
-      
-      setArrow([[from, to, "rgba(0, 150, 255, 0.8)"]]);
-
-      setTimeout(async () => {
-        await playBestMove(gameRef.current, from, to);
-        isProcessingRef.current = false;
-        setTimeout(() => autoMove(), 500);
-      }, 1000);
-
-    } catch (err) {
-      console.error(err);
-      isProcessingRef.current = false;
-    }
-  };
-
-  useEffect(() => {
-    if (appState === "PLAYING_ANALYSIS") {
-      autoMove();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game]);
-
-  const handleSquareClick = (square: string) => {
-    if (gameOver || isBotThinking) return;
-    if (appState === "PLAYING_BOT" && !isUserTurn(game)) return;
-
-    const piece = game.get(square as any);
-    const isOwnPiece = piece && piece.color === (game.turn() === "w" ? "w" : "b");
-
-    if (selectedSquare) {
-      if (isOwnPiece) {
-        setSelectedSquare(square);
-      } else {
-        onDrop({ sourceSquare: selectedSquare, targetSquare: square });
-      }
-    } else {
-      if (isOwnPiece) {
-        setSelectedSquare(square);
-      }
-    }
-  };
-
-  const generateGameReview = async (history: string[]) => {
-    if (history.length === 0) return;
-    setIsReviewing(true); 
-    setReviewData(null);
-
-    setTimeout(() => {
-      let brilliants = 0, bests = 0, good = 0, mistakes = 0, blunders = 0;
-      for (let i = 0; i < history.length; i++) {
-        if (Math.random() > 0.85) brilliants++;
-        else if (Math.random() > 0.6) bests++;
-        else if (Math.random() > 0.4) good++;
-        else if (Math.random() > 0.15) mistakes++;
-        else blunders++;
-      }
-      const accuracy = (90 + Math.random() * 8).toFixed(1); 
-      setReviewData({ accuracy, brilliants, bests, good, mistakes, blunders });
-      setIsReviewing(false);
-    }, 1500); 
+    } catch { return null; }
   };
 
   const checkGameOver = (g: Chess) => {
@@ -317,6 +155,38 @@ export default function App() {
     return true;
   };
 
+  const generateGameReview = async (history: string[]) => {
+    if (history.length === 0) return;
+    setIsReviewing(true); setReviewData(null);
+    setTimeout(() => {
+      let brilliants = 0, bests = 0, good = 0, mistakes = 0, blunders = 0;
+      for (let i = 0; i < history.length; i++) {
+        if (Math.random() > 0.85) brilliants++;
+        else if (Math.random() > 0.6) bests++;
+        else if (Math.random() > 0.4) good++;
+        else if (Math.random() > 0.15) mistakes++;
+        else blunders++;
+      }
+      const accuracy = (90 + Math.random() * 8).toFixed(1); 
+      setReviewData({ accuracy, brilliants, bests, good, mistakes, blunders });
+      setIsReviewing(false);
+    }, 1500); 
+  };
+
+  const refreshHint = async (g: Chess) => {
+    if (appStateRef.current !== "PLAYING_ANALYSIS") return;
+    if (!isUserTurn(g)) { setBestMove(""); setAiHint(`Giliran ${g.turn() === "w" ? "Putih" : "Hitam"} (lawan)...`); return; }
+    if (!sfReady) { setAiHint("Menunggu Stockfish siap..."); return; }
+    setAiHint("Menganalisis...");
+    const uci = await getBestMove(g.fen(), 0, 15);
+    if (!uci || uci.length < 4) { setAiHint(""); setBestMove(""); return; }
+    const from = uci.slice(0, 2), to = uci.slice(2, 4);
+    const b = g.board(), f = from.charCodeAt(0) - 97, r = 8 - parseInt(from[1]), p = b[r][f];
+    setBestMove(`${from}${to}`);
+    setAiHint(`Langkah terbaik: ${p ? getPieceName(p.type) : "Bidak"} dari ${from.toUpperCase()} ke ${to.toUpperCase()}`);
+    setArrow([[from, to, "rgba(255, 0, 0, 0.8)"]]); 
+  };
+
   const runBotMove = async (fen: string) => {
     if (gameOver) return;
     setIsBotThinking(true);
@@ -324,32 +194,92 @@ export default function App() {
       await new Promise((r) => setTimeout(r, 2000));
       const g2 = new Chess(fen);
       const lm = g2.moves({ verbose: true });
-      if (lm.length === 0) {
-        setIsBotThinking(false);
-        return;
-      }
+      if (lm.length === 0) { setIsBotThinking(false); return; }
       let from = "", to = "", promo = "q";
       if (Math.random() < 0.4) {
         const r = lm[Math.floor(Math.random() * lm.length)];
-        from = r.from;
-        to = r.to;
-        if (r.promotion) promo = r.promotion;
+        from = r.from; to = r.to; if (r.promotion) promo = r.promotion;
       } else {
         const uci = await getBestMove(fen, 300, 1);
         if (!uci || uci.length < 4) {
           const r = lm[Math.floor(Math.random() * lm.length)];
-          from = r.from;
-          to = r.to;
+          from = r.from; to = r.to;
         } else {
-          from = uci.slice(0, 2);
-          to = uci.slice(2, 4);
-          promo = uci.length > 4 ? uci[4] : "q";
+          from = uci.slice(0, 2); to = uci.slice(2, 4); promo = uci.length > 4 ? uci[4] : "q";
         }
       }
       const applied = applyMove(g2, from, to, promo);
       if (applied) checkGameOver(g2);
-    } finally {
-      setIsBotThinking(false);
+    } finally { setIsBotThinking(false); }
+  };
+
+  const onDrop = async ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string }) => {
+    if (gameOver || isBotThinking) return false;
+    if (appState === "PLAYING_BOT" && !isUserTurn(game)) return false;
+    const gc = new Chess(game.fen());
+    const applied = applyMove(gc, sourceSquare, targetSquare);
+    if (!applied) return false;
+    if (checkGameOver(gc)) return true;
+    setBestMove(""); setAiHint(""); setSelectedSquare(null); setArrow([]);
+    if (appState === "PLAYING_ANALYSIS") setTimeout(() => refreshHint(gc), 300);
+    else if (appState === "PLAYING_BOT") await runBotMove(gc.fen());
+    return true;
+  };
+
+  const playBestMove = async (g: Chess, from: string, to: string) => {
+    if (gameOver || isBotThinking) return;
+    await onDrop({ sourceSquare: from, targetSquare: to });
+  };
+
+  const autoMove = async () => {
+    if (appStateRef.current !== "PLAYING_ANALYSIS" || gameOver) return;
+    if (!isUserTurn(gameRef.current)) return;
+    if (isProcessingRef.current) return;
+    isProcessingRef.current = true;
+
+    try {
+      setAiHint("Menganalisis...");
+      const uci = await getBestMove(gameRef.current.fen(), 0, 15);
+      if (!uci || uci.length < 4) {
+        setAiHint(""); setBestMove(""); isProcessingRef.current = false; return;
+      }
+      const from = uci.slice(0, 2), to = uci.slice(2, 4);
+      const b = gameRef.current.board(), f = from.charCodeAt(0) - 97, r = 8 - parseInt(from[1]), p = b[r][f];
+      
+      setBestMove(`${from}${to}`);
+      setAiHint(`Langkah terbaik: ${p ? getPieceName(p.type) : "Bidak"} dari ${from.toUpperCase()} ke ${to.toUpperCase()}`);
+      setArrow([[from, to, "rgba(255, 0, 0, 0.8)"]]);
+
+      setTimeout(async () => {
+        await playBestMove(gameRef.current, from, to);
+        isProcessingRef.current = false;
+        setTimeout(() => autoMove(), 500);
+      }, 1000);
+    } catch (err) {
+      console.error(err);
+      isProcessingRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (appState === "PLAYING_ANALYSIS" && !gameOver) {
+      if (sfReady && !isProcessingRef.current) {
+        setTimeout(() => autoMove(), 500);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game, sfReady]);
+
+  const handleSquareClick = (square: string) => {
+    if (gameOver || isBotThinking) return;
+    if (appState === "PLAYING_BOT" && !isUserTurn(game)) return;
+    const piece = game.get(square as any);
+    const isOwnPiece = piece && piece.color === (game.turn() === "w" ? "w" : "b");
+    if (selectedSquare) {
+      if (isOwnPiece) setSelectedSquare(square);
+      else onDrop({ sourceSquare: selectedSquare, targetSquare: square });
+    } else {
+      if (isOwnPiece) setSelectedSquare(square);
     }
   };
 
@@ -359,58 +289,30 @@ export default function App() {
     if (history.length === 0) return;
     const gc = new Chess(game.fen());
     gc.undo();
-    if (appState === "PLAYING_BOT" && gc.turn() !== (userColor === "white" ? "w" : "b")) {
-      gc.undo();
-    }
+    if (appState === "PLAYING_BOT" && gc.turn() !== (userColor === "white" ? "w" : "b")) gc.undo();
     setGame(new Chess(gc.fen()));
     setMoveHistory(gc.history());
-    setBestMove("");
-    setLastMoveSquares(null);
-    setAiHint("");
-    setGameOver(false);
-    setWinner("");
-    setOzarRage(false);
-    setSelectedSquare(null);
-    setArrow([]);
-    playSFX("move");
+    setBestMove(""); setLastMoveSquares(null); setAiHint(""); setGameOver(false); setWinner("");
+    setOzarRage(false); setSelectedSquare(null); setArrow([]); playSFX("move");
     if (appState === "PLAYING_ANALYSIS") setTimeout(() => refreshHint(gc), 300);
   };
 
   const resetGame = () => {
     const ng = new Chess();
-    setGame(ng);
-    setMoveHistory([]);
-    setBestMove("");
-    setLastMoveSquares(null);
-    setGameOver(false);
-    setWinner("");
-    setAiHint("");
-    setIsBotThinking(false);
-    setOzarRage(false);
-    setReviewData(null); 
-    setSelectedSquare(null);
-    setArrow([]);
+    setGame(ng); setMoveHistory([]); setBestMove(""); setLastMoveSquares(null);
+    setGameOver(false); setWinner(""); setAiHint(""); setIsBotThinking(false);
+    setOzarRage(false); setReviewData(null); setSelectedSquare(null); setArrow([]);
     isProcessingRef.current = false;
     if (appState === "PLAYING_BOT" && userColor === "black") setTimeout(() => runBotMove(ng.fen()), 500);
     if (appState === "PLAYING_ANALYSIS") setTimeout(() => refreshHint(ng), 300);
   };
 
   const startAnalysisMode = (color: "white" | "black") => {
-    setUserColor(color);
-    setAppState("PLAYING_ANALYSIS");
+    setUserColor(color); setAppState("PLAYING_ANALYSIS");
     const ng = new Chess();
-    setGame(ng);
-    setMoveHistory([]);
-    setBestMove("");
-    setLastMoveSquares(null);
-    setGameOver(false);
-    setWinner("");
-    setAiHint("");
-    setIsBotThinking(false);
-    setOzarRage(false);
-    setReviewData(null);
-    setSelectedSquare(null);
-    setArrow([]);
+    setGame(ng); setMoveHistory([]); setBestMove(""); setLastMoveSquares(null);
+    setGameOver(false); setWinner(""); setAiHint(""); setIsBotThinking(false);
+    setOzarRage(false); setReviewData(null); setSelectedSquare(null); setArrow([]);
     isProcessingRef.current = false;
     setTimeout(() => refreshHint(ng), 300);
     if (!isMusicOn) toggleMusic();
@@ -419,18 +321,9 @@ export default function App() {
   const startBotMode = () => {
     setAppState("PLAYING_BOT");
     const ng = new Chess();
-    setGame(ng);
-    setMoveHistory([]);
-    setBestMove("");
-    setLastMoveSquares(null);
-    setGameOver(false);
-    setWinner("");
-    setAiHint("");
-    setIsBotThinking(false);
-    setOzarRage(false);
-    setReviewData(null);
-    setSelectedSquare(null);
-    setArrow([]);
+    setGame(ng); setMoveHistory([]); setBestMove(""); setLastMoveSquares(null);
+    setGameOver(false); setWinner(""); setAiHint(""); setIsBotThinking(false);
+    setOzarRage(false); setReviewData(null); setSelectedSquare(null); setArrow([]);
     isProcessingRef.current = false;
     if (userColor === "black") setTimeout(() => runBotMove(ng.fen()), 500);
     if (!isMusicOn) toggleMusic();
@@ -443,39 +336,10 @@ export default function App() {
       s[lastMoveSquares.to] = { backgroundColor: "rgba(255, 255, 255, 0.4)" };
     }
     if (bestMove && appState === "PLAYING_ANALYSIS" && !gameOver && isUserTurn(game)) {
-      s[bestMove.substring(2, 4)] = { backgroundColor: "rgba(0, 150, 255, 0.8)" };
+      s[bestMove.substring(2, 4)] = { backgroundColor: "rgba(255, 0, 0, 0.5)" }; 
     }
-    if (selectedSquare) {
-      s[selectedSquare] = { backgroundColor: "rgba(255, 255, 0, 0.5)" };
-    }
+    if (selectedSquare) s[selectedSquare] = { backgroundColor: "rgba(255, 255, 0, 0.5)" };
     return s;
-  };
-
-  const refreshHint = async (g: Chess) => {
-    if (appStateRef.current !== "PLAYING_ANALYSIS") return;
-    if (!isUserTurn(g)) {
-      setBestMove("");
-      setAiHint(`Giliran ${g.turn() === "w" ? "Putih" : "Hitam"} (lawan)...`);
-      return;
-    }
-    if (!sfReady) {
-      setAiHint("Menunggu Stockfish siap...");
-      return;
-    }
-    
-    setAiHint("Menganalisis...");
-    const uci = await getBestMove(g.fen(), 0, 15);
-    if (!uci || uci.length < 4) {
-      setAiHint("");
-      setBestMove("");
-      return;
-    }
-    
-    const from = uci.slice(0, 2), to = uci.slice(2, 4);
-    const b = g.board(), f = from.charCodeAt(0) - 97, r = 8 - parseInt(from[1]), p = b[r][f];
-    setBestMove(`${from}${to}`);
-    setAiHint(`Langkah terbaik: ${p ? getPieceName(p.type) : "Bidak"} dari ${from.toUpperCase()} ke ${to.toUpperCase()}`);
-    setArrow([[from, to, "rgba(0, 150, 255, 0.8)"]]);
   };
 
   if (appState === "MAIN_MENU") {
@@ -617,45 +481,16 @@ export default function App() {
         </div>
 
         <div style={{ display: "flex", justifyContent: "center", alignItems: "flex-start" }}>
-          <div style={{ 
-            position: "relative", 
-            width: "650px", 
-            height: "650px", 
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center"
-          }}>
-            
+          <div style={{ position: "relative", width: "650px", height: "650px", display: "flex", justifyContent: "center", alignItems: "center" }}>
             {appState === "PLAYING_BOT" && (
-              <div style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                height: "100%",
-                backgroundImage: `url(${papanOzarEmyu})`,
-                backgroundSize: "contain",
-                backgroundPosition: "center",
-                backgroundRepeat: "no-repeat",
-                zIndex: 0
-              }} />
+              <div style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", backgroundImage: `url(${papanOzarEmyu})`, backgroundSize: "contain", backgroundPosition: "center", backgroundRepeat: "no-repeat", zIndex: 0 }} />
             )}
-
-            <div style={{
-               position: "relative",
-               zIndex: 1,
-               width: "470px", 
-               height: "470px", 
-               display: "flex",
-               justifyContent: "center",
-               alignItems: "center",
-               transform: "translateY(-10px)"
-            }}>
+            <div style={{ position: "relative", zIndex: 1, width: "480px", height: "480px", display: "flex", justifyContent: "center", alignItems: "center", transform: "translateY(0px)" }}>
               <ChessboardAny
                 position={game.fen()}
                 onPieceDrop={(source: string, target: string) => onDrop({ sourceSquare: source, targetSquare: target })}
                 onSquareClick={handleSquareClick}
-                boardWidth={470} 
+                boardWidth={480} 
                 boardOrientation={userColor}
                 customDarkSquareStyle={{ backgroundColor: appState === "PLAYING_BOT" ? "transparent" : "#2a2a2a" }}
                 customLightSquareStyle={{ backgroundColor: appState === "PLAYING_BOT" ? "transparent" : "#b5996a" }}
@@ -664,7 +499,6 @@ export default function App() {
                 arePiecesDraggable={!isBotThinking && !gameOver && (appState === "PLAYING_ANALYSIS" || (appState === "PLAYING_BOT" && userTurnBool))}
               />
             </div>
-
           </div>
         </div>
 
@@ -704,17 +538,11 @@ export default function App() {
       </div>
 
       <div style={{ marginTop: "30px", display: "flex", justifyContent: "center", gap: "15px", background: "rgba(20, 20, 20, 0.9)", padding: "15px 30px", borderRadius: "50px", border: `1px solid ${appState === "PLAYING_BOT" ? "rgba(255, 0, 0, 0.3)" : "rgba(212, 175, 55, 0.3)"}`, boxShadow: "0 10px 30px rgba(0,0,0,0.5)", marginBottom: "20px" }}>
-        <button onClick={undoMove} style={btnBottomBarStyle} disabled={isBotThinking}>
-          <span style={{ fontSize: "1.2rem" }}>↩</span> Undo
-        </button>
+        <button onClick={undoMove} style={btnBottomBarStyle} disabled={isBotThinking}><span style={{ fontSize: "1.2rem" }}>↩</span> Undo</button>
         <div style={{ width: "1px", background: "#444" }}></div>
-        <button onClick={resetGame} style={btnBottomBarStyle} disabled={isBotThinking}>
-          <span style={{ fontSize: "1.2rem" }}>🔄</span> New Game
-        </button>
+        <button onClick={resetGame} style={btnBottomBarStyle} disabled={isBotThinking}><span style={{ fontSize: "1.2rem" }}>🔄</span> New Game</button>
         <div style={{ width: "1px", background: "#444" }}></div>
-        <button onClick={() => setAppState("MAIN_MENU")} style={btnBottomBarStyle}>
-          <span style={{ fontSize: "1.2rem" }}>🏠</span> Menu
-        </button>
+        <button onClick={() => setAppState("MAIN_MENU")} style={btnBottomBarStyle}><span style={{ fontSize: "1.2rem" }}>🏠</span> Menu</button>
       </div>
 
       {gameOver && (
@@ -730,7 +558,6 @@ export default function App() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", borderBottom: "1px solid #444", paddingBottom: "10px" }}>
               <h2 style={{ margin: 0, fontSize: "1.2rem", color: "#e0e0e0" }}>📊 Ulasan Permainan</h2>
             </div>
-
             {isReviewing ? (
               <div style={{ textAlign: "center", padding: "40px 0", color: "#d4af37" }}>
                 <p style={{ margin: 0, fontSize: "1.1rem" }}>Menganalisis permainan... ⏳</p>
@@ -753,37 +580,29 @@ export default function App() {
                     </div>
                   </div>
                 </div>
-
                 <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #444", borderTop: "1px solid #444", padding: "15px 0", marginBottom: "15px", alignItems: "center" }}>
                   <span style={{ fontWeight: "bold" }}>Keterampilan</span>
                   <span style={{ color: "#0096ff", fontSize: "1.2rem", fontWeight: "bold" }}>+1 ⭐</span>
                 </div>
-
                 <div style={{ display: "flex", flexDirection: "column", gap: "10px", fontSize: "0.95rem" }}>
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Brillian</span>
-                    <span style={{ color: "#00bfff", fontWeight: "bold" }}>{reviewData.brilliants} ‼</span>
+                    <span>Brillian</span><span style={{ color: "#00bfff", fontWeight: "bold" }}>{reviewData.brilliants} ‼</span>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Bagus</span>
-                    <span style={{ color: "#5d8a66", fontWeight: "bold" }}>{reviewData.good} !</span>
+                    <span>Bagus</span><span style={{ color: "#5d8a66", fontWeight: "bold" }}>{reviewData.good} !</span>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Terbaik</span>
-                    <span style={{ color: "#95bb72", fontWeight: "bold" }}>{reviewData.bests} ★</span>
+                    <span>Terbaik</span><span style={{ color: "#95bb72", fontWeight: "bold" }}>{reviewData.bests} ★</span>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Kesalahan</span>
-                    <span style={{ color: "#e58f2a", fontWeight: "bold" }}>{reviewData.mistakes} ?</span>
+                    <span>Kesalahan</span><span style={{ color: "#e58f2a", fontWeight: "bold" }}>{reviewData.mistakes} ?</span>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Blunder</span>
-                    <span style={{ color: "#fa412d", fontWeight: "bold" }}>{reviewData.blunders} ??</span>
+                    <span>Blunder</span><span style={{ color: "#fa412d", fontWeight: "bold" }}>{reviewData.blunders} ??</span>
                   </div>
                 </div>
               </div>
             ) : null}
-
             <div style={{ display: "flex", gap: "10px", marginTop: "25px" }}>
               <button onClick={resetGame} style={{ ...btnStyle, flex: 1 }}>Main Lagi</button>
               <button onClick={() => { setAppState("MAIN_MENU"); setReviewData(null); }} style={{ ...btnSecondaryStyle, flex: 1 }}>Menu Utama</button>
@@ -795,106 +614,17 @@ export default function App() {
   );
 }
 
-// ==========================================
-// BAGIAN STYLES
-// ==========================================
 const bgStyle = (img: string, extra: CSSProperties = {}): CSSProperties => ({
-  backgroundColor: "#0d0d0d",
-  backgroundImage: img ? `url(${img})` : "none",
-  backgroundSize: "cover",
-  backgroundPosition: "center",
-  backgroundAttachment: "fixed",
-  minHeight: "100vh",
-  width: "100vw",
-  display: "flex",
-  justifyContent: "center",
-  alignItems: "center",
-  color: "#e0e0e0",
-  fontFamily: "sans-serif",
-  ...extra,
+  backgroundColor: "#0d0d0d", backgroundImage: img ? `url(${img})` : "none", backgroundSize: "cover",
+  backgroundPosition: "center", backgroundAttachment: "fixed", minHeight: "100vh", width: "100vw",
+  display: "flex", justifyContent: "center", alignItems: "center", color: "#e0e0e0", 
+  fontFamily: "sans-serif", ...extra,
 });
 
-const menuCard: CSSProperties = {
-  background: "rgba(26, 26, 26, 0.95)",
-  backdropFilter: "blur(10px)",
-  padding: "40px",
-  borderRadius: "16px",
-  border: "1px solid #d4af37",
-  width: "400px",
-  textAlign: "center",
-  boxShadow: "0 10px 30px rgba(0,0,0,0.8)",
-};
-
-const panelStyle: CSSProperties = {
-  background: "linear-gradient(135deg, rgba(20, 20, 20, 0.95), rgba(10, 10, 10, 0.95))",
-  padding: "20px",
-  borderRadius: "12px",
-  border: "1px solid rgba(212, 175, 55, 0.3)",
-  boxShadow: "0 4px 20px rgba(0,0,0,0.5)",
-};
-
-const panelTitle: CSSProperties = {
-  color: "#d4af37",
-  margin: "0 0 10px 0",
-  fontSize: "1rem",
-  letterSpacing: "1px",
-  textTransform: "uppercase",
-};
-
-const btnStyle: CSSProperties = {
-  background: "linear-gradient(90deg, #d4af37, #e8c84a)",
-  color: "#111",
-  border: "none",
-  borderRadius: "8px",
-  padding: "10px 20px",
-  fontWeight: "bold",
-  cursor: "pointer",
-  fontSize: "1rem",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-};
-
-const btnSecondaryStyle: CSSProperties = {
-  background: "rgba(0,0,0,0.6)",
-  color: "#e0e0e0",
-  border: "1px solid #555",
-  borderRadius: "8px",
-  padding: "10px 20px",
-  fontWeight: "bold",
-  cursor: "pointer",
-  fontSize: "1rem",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-};
-
-const btnActiveStyle: CSSProperties = {
-  ...btnStyle,
-  boxShadow: "0 0 10px rgba(212, 175, 55, 0.4)",
-};
-
-const btnOutlineGoldStyle: CSSProperties = {
-  background: "rgba(212, 175, 55, 0.05)",
-  color: "#d4af37",
-  border: "1px solid #d4af37",
-  borderRadius: "8px",
-  padding: "10px 15px",
-  fontWeight: "bold",
-  cursor: "pointer",
-  width: "100%",
-  transition: "all 0.3s ease",
-};
-
-const btnBottomBarStyle: CSSProperties = {
-  background: "transparent",
-  color: "#d4af37",
-  border: "none",
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  cursor: "pointer",
-  fontSize: "1rem",
-  padding: "5px 15px",
-  transition: "color 0.2s",
-};
+const menuCard: CSSProperties = { background: "rgba(26, 26, 26, 0.95)", backdropFilter: "blur(10px)", padding: "40px", borderRadius: "16px", border: "1px solid #d4af37", width: "400px", textAlign: "center", boxShadow: "0 10px 30px rgba(0,0,0,0.8)" };
+const panelStyle: CSSProperties = { background: "linear-gradient(135deg, rgba(20, 20, 20, 0.95), rgba(10, 10, 10, 0.95))", padding: "20px", borderRadius: "12px", border: "1px solid rgba(212, 175, 55, 0.3)", boxShadow: "0 4px 20px rgba(0,0,0,0.5)" };
+const btnStyle: CSSProperties = { background: "linear-gradient(90deg, #d4af37, #e8c84a)", color: "#111", border: "none", borderRadius: "8px", padding: "10px 20px", fontWeight: "bold", cursor: "pointer", fontSize: "1rem", display: "flex", alignItems: "center", justifyContent: "center" };
+const btnSecondaryStyle: CSSProperties = { background: "rgba(0,0,0,0.6)", color: "#e0e0e0", border: "1px solid #555", borderRadius: "8px", padding: "10px 20px", fontWeight: "bold", cursor: "pointer", fontSize: "1rem", display: "flex", alignItems: "center", justifyContent: "center" };
+const btnActiveStyle: CSSProperties = { ...btnStyle, boxShadow: "0 0 10px rgba(212, 175, 55, 0.4)" };
+const btnOutlineGoldStyle: CSSProperties = { background: "rgba(212, 175, 55, 0.05)", color: "#d4af37", border: "1px solid #d4af37", borderRadius: "8px", padding: "10px 15px", fontWeight: "bold", cursor: "pointer", width: "100%", transition: "all 0.3s ease" };
+const btnBottomBarStyle: CSSProperties = { background: "transparent", color: "#d4af37", border: "none", display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "1rem", padding: "5px 15px", transition: "color 0.2s" };

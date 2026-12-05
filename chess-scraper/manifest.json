@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Chess Live Scraper",
+  "version": "1.0",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["*://*.chess.com/*"],
+  "content_scripts": [
+    {
+      "matches": ["*://*.chess.com/*"],
+      "js": ["content.js"]
+    }
+  ]
+}
